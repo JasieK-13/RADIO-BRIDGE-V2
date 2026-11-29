@@ -72,3 +72,6 @@ See [V1 baseline](V1-BASELINE.md). Phase 1 may use the proven SDR receive + sepa
 - [ ] Inspect salvaged transmitter and design single-USB audio/PTT interface with verified power budget.
 - [ ] Add DMR SMS and GPS decoder adapters and native map/log storage.
 V1 source recovery is optional, not a blocker. See [clean rebuild plan](V2-CLEAN-REBUILD.md).
+
+## Hybrid voice acceptance
+In addition to analogue-to-analogue, V2 core includes clear DMR voice decoding to audio, transport over IP, and remote FM output. First verify prerecorded authorized DMR voice fixture → PC audio → remote PC speakers. DMR RF encoding is optional future work. See [hybrid voice design](HYBRID-VOICE.md).
