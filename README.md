@@ -46,3 +46,6 @@ Use an existing computer and the DM-32 (or a spare FM transceiver) to demonstrat
 
 ## V1 baseline (newly documented)
 The owner previously built a working SDR RX + separate AUX/VOX TX bridge, decoding DMR SMS, forwarding messages to Telegram and triggering prerecorded FM responses. See [V1 baseline and migration strategy](docs/V1-BASELINE.md). Start by recovering/reusing V1 and adding live FM internet audio; the single-transceiver interface remains an alternative, not a prerequisite. V1 functionality is owner-reported and has not yet been reproduced in V2.
+
+## Current design decision — clean V2 rebuild
+V1 is reference material only, not a dependency. Retain the existing RTL-SDR/SDR++ and inspect the salvaged transmitter for a single-USB audio/control/power conversion. Build a new modular app with native GPS storage/map, not a Telegram-dependent map. See [clean rebuild plan](docs/V2-CLEAN-REBUILD.md), which supersedes earlier reuse-source recommendations.
