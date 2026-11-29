@@ -1,1 +1,45 @@
-# RADIO-BRIDGE-V2
+# RADIO BRIDGE V2
+
+> Portable, internet-linked two-way radio gateways with automated information services, digital messaging and coverage mapping.
+
+**Status:** 🟡 Planning / concept — 29 November 2026. No hardware or software has been validated yet.
+
+## The idea
+
+Use a handheld Baofeng DM-32 (analogue FM and DMR) to speak to another radio via two internet-connected stations. A station can be at home, in a car or portable. Operators can walk away from their station and communicate as long as the local RF link, power and internet connection remain available. The handheld itself does not need internet.
+
+```mermaid
+flowchart LR
+ A[Handheld A] <-->|Local RF| B[Gateway radio A]
+ B <-->|Audio + PTT| C[PC or Pi A]
+ C <-->|Internet| D[PC or Pi B]
+ D <-->|Audio + PTT| E[Gateway radio B]
+ E <-->|Local RF| F[Handheld B]
+```
+
+## Priorities
+
+| Priority | Goal |
+| --- | --- |
+| P0 | Analogue FM, two-way voice between two stations |
+| P0 | Reliable receive detection, computer-controlled PTT and safe failover |
+| P1 | Portable vehicle station with mobile internet and independent power |
+| P1 | Automated voice services: weather, time, status and link checks |
+| P2 | DMR text commands and replies; digital voice and IDs |
+| P2 | Browser-based station dashboard and remote controls |
+| P3 | GPS reports, estimated radio coverage, terrain-aware maps and multiple nodes |
+
+## Where to find everything
+
+- [Roadmap and acceptance criteria](docs/ROADMAP.md)
+- [Hardware and architecture](docs/ARCHITECTURE.md)
+- [Commands, digital messaging and dashboard ideas](docs/FEATURES.md)
+- [Project journal and open decisions](docs/JOURNAL.md)
+- [Safety, licensing and test plan](docs/SAFETY-AND-TESTING.md)
+- [GitHub Issues](../../issues) — actionable backlog and future ideas
+
+## First milestone
+
+Use an existing computer and the DM-32 (or a spare FM transceiver) to demonstrate receive audio, controlled transmit audio and PTT with a suitable isolated interface. Begin with simulated audio and lawful bench tests; do not deploy an unattended RF gateway until licensing and fail-safe behavior are verified.
+
+**Scope:** Hobby/experimental radio communications, not a guaranteed emergency service. Analogue first. DMR and mapping are extensions, not prerequisites. Do not assume PMR446 or an amateur licence automatically authorises every intended deployment.
