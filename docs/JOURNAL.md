@@ -31,3 +31,6 @@ Owner reports a working predecessor: SDR RX (FM/DMR), PC DMR SMS parser, Telegra
 
 ## 2026-11-29 — Clean rebuild confirmed
 Owner confirms RTL-SDR, SDR++ and original equipment still available. V1 source was messy and buggy; use only as optional reference. V1 also received radio GPS reports and forwarded them via Telegram to a separate unreliable mapping program. V2 will persist authorized GPS reports locally and show them directly on its dashboard. Target tidy transmitter enclosure with one upstream USB-A cable for audio/control, and power only if safely within measured port limits. See [clean rebuild plan](V2-CLEAN-REBUILD.md).
+
+## Hybrid voice clarification
+Owner confirms original TX was an unidentified inexpensive toy-style analogue radio. V2 should bridge clear DMR voice through decoded PCM and VoIP to remote analogue FM, in either direction, alongside FM-to-FM and existing DMR SMS/GPS services. No DMR RF encoding or encryption required initially. See [hybrid voice design](HYBRID-VOICE.md). TX hardware suitability and authorization remain unverified.
