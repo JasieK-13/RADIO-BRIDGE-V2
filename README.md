@@ -49,3 +49,6 @@ The owner previously built a working SDR RX + separate AUX/VOX TX bridge, decodi
 
 ## Current design decision — clean V2 rebuild
 V1 is reference material only, not a dependency. Retain the existing RTL-SDR/SDR++ and inspect the salvaged transmitter for a single-USB audio/control/power conversion. Build a new modular app with native GPS storage/map, not a Telegram-dependent map. See [clean rebuild plan](docs/V2-CLEAN-REBUILD.md), which supersedes earlier reuse-source recommendations.
+
+## Hybrid voice gateway
+The intended V2 voice path is clear DMR or FM reception via RTL-SDR → decoded audio → VoIP → remote analogue FM transmitter. No DMR TX encoder required initially. See [hybrid voice design](docs/HYBRID-VOICE.md).
