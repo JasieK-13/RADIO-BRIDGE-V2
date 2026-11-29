@@ -1,0 +1,64 @@
+# Development roadmap
+
+All checkboxes are open as of 29 November 2026. Complete each milestone before adding complexity.
+
+| Phase | Deliverable | Priority |
+|---|---|---|
+| 0 | Regulatory and hardware research | P0 |
+| 1 | One radio connected to a PC | P0 |
+| 2 | Two-way analogue voice over IP | P0 |
+| 3 | Automated radio information | P1 |
+| 4 | Portable vehicle gateway | P1 |
+| 5 | Web control console | P2 |
+| 6 | DMR voice, commands and GPS | P2 |
+| 7 | Coverage maps and multi-node networking | P3 |
+
+## 0 — Preparation
+- [ ] Confirm intended use and applicable UK licence/conditions for both operators and sites.
+- [ ] Identify exact DM-32 variant, firmware, accessory pinout, audio levels and PTT method.
+- [ ] Inventory existing computers, radios and cables; select an inexpensive test interface.
+
+## 1 — Local interface
+- [ ] Capture intelligible receive audio on PC.
+- [ ] Test transmit audio and PTT with an appropriate isolated interface on a dummy load or lawful test setup.
+- [ ] Evaluate carrier detection versus audio squelch detection.
+- [ ] Confirm PTT releases on application exit, cable disconnection and fault.
+
+## 2 — Internet bridge
+- [ ] Simulate two nodes on computers without RF.
+- [ ] Compare SvxLink and AllStarLink; select engine after proof of concept.
+- [ ] Implement half-duplex channel arbitration, remote audio and PTT.
+- [ ] Test with two authorized radio stations, including busy channel, connection loss, duplicate packets, latency and recovery.
+- [ ] Demonstrate conversation both directions with walk-away handheld use.
+
+## 3 — Automated services
+- [ ] Verify handheld DTMF support and decode test tones.
+- [ ] Implement command registry, local weather API and text-to-speech.
+- [ ] Implement time, status, connectivity and battery replies (if telemetry exists).
+- [ ] Queue announcements; avoid transmitting on busy channels.
+
+## 4 — Mobile operation
+- [ ] Add SBC or mini PC, mobile internet, suitable antenna, regulated fused power.
+- [ ] Measure power draw, runtime, temperature and cellular connectivity.
+- [ ] Validate restart recovery, outage behavior and safe unattended operation before deployment.
+
+## 5 — Console
+- [ ] Live station list, activity, alerts, connectivity and logs.
+- [ ] Authenticated operator controls and browser PTT.
+- [ ] Manual map pins and optional gateway GPS; no public location sharing by default.
+
+## 6 — DMR
+- [ ] Evaluate compatible DMR modem/hotspot, firmware and message formats.
+- [ ] Receive predefined DMR SMS and route to the command engine.
+- [ ] Return analogue speech to a configured FM channel; evaluate DMR text/voice reply.
+- [ ] Test mode switching and separate radio architecture.
+- [ ] Validate radio IDs and opt-in GPS reporting.
+
+## 7 — Mapping and expansion
+- [ ] Render estimated range circles with uncertainty.
+- [ ] Add terrain-aware RF prediction and field measurements.
+- [ ] Extend to multiple gateways with loop prevention and channel routing.
+- [ ] Document deployment, upgrades and troubleshooting.
+
+## MVP definition
+Two licensed test operators communicate intelligibly in both directions through two simplex internet gateways. Neither handheld requires internet; PTT fails safe and transmissions stop when the connection fails. No DMR, GPS, mobile hardware or polished UI required for MVP.
