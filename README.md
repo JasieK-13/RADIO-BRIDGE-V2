@@ -52,3 +52,6 @@ V1 is reference material only, not a dependency. Retain the existing RTL-SDR/SDR
 
 ## Hybrid voice gateway
 The intended V2 voice path is clear DMR or FM reception via RTL-SDR → decoded audio → VoIP → remote analogue FM transmitter. No DMR TX encoder required initially. See [hybrid voice design](docs/HYBRID-VOICE.md).
+
+## Current engineering plan
+See [Optimised architecture and development gates](docs/OPTIMISED-PLAN.md) for the current proposed baseline. This refines earlier notes: simulation first, reuse existing SDR, proven IP audio stack, separate DMR decoder, suitable FM transmitter with controlled PTT, and native local data storage. No RF hardware or performance targets have been validated yet.
