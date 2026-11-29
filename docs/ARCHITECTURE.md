@@ -44,3 +44,6 @@ Start with two nodes; later introduce a central router/server for multiple stati
 - Direct link vs server rendezvous; how to handle mobile carrier NAT?
 - Separate FM and DMR radios or validated single-device integration?
 - How much latency and battery runtime is acceptable?
+
+## Alternative initial gateway — V1 architecture (preferred for reuse)
+SDR → PC FM demodulation/DMR decoder → application; PC audio output → separate analogue TX radio. The original used VOX with a lead-in beep. V2 adds an internet audio path and reliable receive activity events. Keep RX and TX mutually gated for simplex operation, avoid local RF feedback/desensitization, and migrate to fail-safe controlled PTT for deployment. See [V1 baseline](V1-BASELINE.md). No new audio interface purchase is required until equipment inventory and old code review.
