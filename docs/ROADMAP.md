@@ -62,3 +62,6 @@ All checkboxes are open as of 29 November 2026. Complete each milestone before a
 
 ## MVP definition
 Two licensed test operators communicate intelligibly in both directions through two simplex internet gateways. Neither handheld requires internet; PTT fails safe and transmissions stop when the connection fails. No DMR, GPS, mobile hardware or polished UI required for MVP.
+
+## V1 migration adjustment
+See [V1 baseline](V1-BASELINE.md). Phase 1 may use the proven SDR receive + separate analogue transmit design instead of a combined transceiver interface. First recover V1 code, reproduce authorized test messages and expose live FM PCM/audio plus receive activity. Phase 2 then adds network transport and channel arbitration; DMR SMS/Telegram/prerecorded responses can be retained as existing functionality once verified. No V2 acceptance criteria are marked complete until retested.
