@@ -31,3 +31,6 @@ Select a verified isolated audio interface. Start receive-only, check audio leve
 | TX audio/PTT | Not run |
 
 No wiring pinout or purchases have been approved yet. Keep stock firmware for initial tests. Ofcom guidance: https://www.ofcom.org.uk/spectrum/radio-equipment/amateur-radio-info .
+
+## Revised starting point — V1 reuse
+This document's single-transceiver interface is now an alternative, not a mandatory first purchase. See [V1 baseline](V1-BASELINE.md). The priority is to recover the existing SDR receiver/decoder and VOX audio playback paths, then test live FM audio transport between two simulated nodes. Inventory SDR, salvaged TX radio and original source. Inspect power safety before reusing the transmitter. Test only own/authorized signals and avoid transmitting until appropriate authorization and fail-safes are established.
