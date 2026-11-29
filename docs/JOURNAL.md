@@ -25,3 +25,6 @@
 Date / goal / what was tried / results / decisions / blockers / next action.
 
 Keep this journal factual; record measurements and completed tests separately from hypotheses.
+
+## 2026-11-29 — V1 history and revised starting point
+Owner reports a working predecessor: SDR RX (FM/DMR), PC DMR SMS parser, Telegram forwarding, predefined commands and recorded FM replies using a separate salvaged USB-powered AUX/VOX transmitter and initial activation beep. CMD only. No live inter-station voice bridge or GUI. The connected GitHub account did not expose the original shared repository. See [V1 baseline](V1-BASELINE.md). Revised decision: reuse SDR RX + separate TX initially; recover original software, then prototype live FM audio over IP with simulated inputs, followed by controlled lawful tests. VOX is temporary, reliable PTT remains a deployment goal.
