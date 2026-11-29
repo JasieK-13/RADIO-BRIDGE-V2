@@ -55,3 +55,6 @@ The intended V2 voice path is clear DMR or FM reception via RTL-SDR → decoded 
 
 ## Current engineering plan
 See [Optimised architecture and development gates](docs/OPTIMISED-PLAN.md) for the current proposed baseline. This refines earlier notes: simulation first, reuse existing SDR, proven IP audio stack, separate DMR decoder, suitable FM transmitter with controlled PTT, and native local data storage. No RF hardware or performance targets have been validated yet.
+
+## Budget-first constraint
+Start with existing equipment and free software; no purchases until required. Preserve DMR/FM receive → decoded voice over IP → analogue FM output. See [budget-first plan](docs/LOW-COST-PLAN.md).
