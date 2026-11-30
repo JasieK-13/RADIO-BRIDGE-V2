@@ -7,6 +7,7 @@ from starlette.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from ..core.state import Gateway, InvalidAction
+from ..decoders.discovery import discover
 
 class Action(BaseModel):
     action: str = Field(max_length=40)
@@ -47,6 +48,10 @@ def create_app(directory=None):
     @app.get("/api/v1/status")
     def status(request: Request):
         return request.app.state.gateway.snapshot()
+
+    @app.get("/api/v1/diagnostics")
+    def diagnostics():
+        return {"mode": "simulation", "rf_enabled": False, "tools": discover()}
 
     @app.post("/api/v1/actions")
     def dispatch(action: Action, request: Request):
