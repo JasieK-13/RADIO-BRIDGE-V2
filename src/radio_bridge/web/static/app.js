@@ -12,6 +12,7 @@
  function render(){
   const previous=main.querySelector(".log-scroll"),scroll=previous?previous.scrollTop:0;
   const active=document.activeElement, focusId=active&&main.contains(active)?active.id:null, action=active&&main.contains(active)?active.dataset.action:null;
+  const focusSel=active&&main.contains(active)&&(active.tagName==="TEXTAREA"||active.tagName==="INPUT")?[active.selectionStart,active.selectionEnd]:null;
   const rx=state.receiver.state, receiving=rx.includes("Receiving"),fault=rx.includes("Fault");
   const net=state.network||{state:"Disabled",port:null,peers:[]},netPeers=net.peers||[],netUp=net.state==="Listening";
   const netConnected=netPeers.some(p=>p.status==="connected");
@@ -32,7 +33,7 @@
   main.innerHTML=indicators+'<div class="workspace"><div class="radio-column">'+radio+tx+network+'</div><div class="activity-column" id="activity">'+map+'<div class="data-grid">'+msg+gps+'</div></div></div><div class="full-log">'+log+'</div><div id="extras" class="extras">'+messagePanel+extras+'</div>';
   main.querySelectorAll("details").forEach(el=>el.addEventListener("toggle",()=>{if(el.open)opened.add(el.id);else opened.delete(el.id)}));
   const next=main.querySelector(".log-scroll");if(next)next.scrollTop=scroll;
-  const target=focusId?document.getElementById(focusId):action?Array.from(main.querySelectorAll("[data-action]")).find(b=>b.dataset.action===action):null;if(target)target.focus({preventScroll:true});
+  const target=focusId?document.getElementById(focusId):action?Array.from(main.querySelectorAll("[data-action]")).find(b=>b.dataset.action===action):null;if(target){target.focus({preventScroll:true});if(focusSel&&(target.tagName==="TEXTAREA"||target.tagName==="INPUT")){try{target.setSelectionRange(focusSel[0],focusSel[1])}catch(err){}}}
  }
  function openPanel(e){const b=e.target.closest("[data-open]");if(!b)return;const el=document.getElementById(b.dataset.open);if(el){opened.add(el.id);el.open=true;el.scrollIntoView({block:"nearest"});el.querySelector("summary").focus({preventScroll:true})}}
  nav.addEventListener("click",openPanel);
