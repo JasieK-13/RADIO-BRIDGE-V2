@@ -113,6 +113,8 @@ RADIO_BRIDGE_DATA_DIR=~/rb-data ./radio-bridge-0.1.0-x86_64.AppImage \\
 (default <code>stun.l.google.com:19302</code>).</li>
 <li>Our own coturn answers plain bindings but not pystun's older probes, so it shows
 <code>Unknown (binding only)</code> &mdash; not a failure.</li>
+<li><b>Seen by hub</b> &mdash; each client is told the public address the hub observes for it
+(on the real control link, not the UDP probe).</li>
 <li><code>--wan-direct</code> is separate: it asks the router for a UPnP mapping of the control port.</li>
 <li>Self-hosted STUN/TURN (coturn) runs on the host PC at <code>84.65.223.123:3478</code> while its UPnP
 mapping is active; point clients at it with <code>--stun-host</code>.</li>

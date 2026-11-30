@@ -169,3 +169,11 @@ Tests: 92 passed (Windows 11, Python 3.14.10), including a hub with two stations
 - Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,247,169 bytes), SHA-256 `1cc39d44b7b90026cbb608ebf17b0cd9f182e0b055374e35e70f2e3c519a518e`
 - Linux one-file binary: `radio-bridge` (26,462,784 bytes), SHA-256 `d338bdf18c8a42095fb6987ff1fae4911c17bfe8db75be631ae682b15cc25326`
 Download page regenerated at `http://192.168.1.45:5544/`; the PC hub was restarted on v2 with a fresh UPnP mapping and a clean log.
+
+**Observed-address client builds published (2026-11-30):** adds "Seen by hub" to Server / Peers and `seen <addr>` per peer on the hub; protocol stays v2.
+- Windows exe: `radio-bridge-windows.exe` (26,241,424 bytes), SHA-256 `cdca6c774d26020ab55be2f2043592e9ee342cfb27fcd72d6fc1395c86545c4b`
+- Linux AppImage: `radio-bridge-0.1.0-x86_64.AppImage` (27,220,472 bytes), SHA-256 `b2f9b32625850fdfc3a35a1938d6458364791d6356ae505c79ed402cd165f0d5`
+- Linux .deb: `radio-bridge_0.1.0_amd64.deb` (26,089,938 bytes), SHA-256 `6ae73e78e45f1172f1202b4144b1067393a57526e0d1f81136b5d0f824895e08`
+- Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,249,813 bytes), SHA-256 `55ffa87127387a81d83ab6781a6bb88a4125e590e37f90fdffff6c4a020d49ba`
+- Linux one-file binary: `radio-bridge` (26,464,264 bytes), SHA-256 `701291daf9c9a1d44c80866722cac16ceea772c2f8b4041b1b9540cbcdc8c00f`
+Live check: a local client dialled the hub and reported `observed {ip: 127.0.0.1, port: 18301}`; the hub listed the connection as `seen=127.0.0.1:18301`. The real BASE-01 client was observed at `148.252.145.55:28033`. Download page regenerated.
