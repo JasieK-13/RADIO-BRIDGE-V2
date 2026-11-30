@@ -1,0 +1,23 @@
+# Radio Bridge V2 — instructions for all contributors and coding agents
+
+Read this file and [project handover](docs/HANDOVER.md) before modifying code. Repository owner: JasieK-13. SilvastaTheProot is an intended collaborator; GitHub access must be granted by the owner. Do not assume access or use another person's credentials.
+
+## Workflow
+- Actual development is on develop. Main is the stable/reference branch and is not current. Create feature/<short-name> or fix/<short-name> from latest develop; submit PRs targeting develop. Do not force push, merge your own PR, or change main without owner approval. These are workflow conventions, not enforced branch protection.
+- Check open issues and PRs before starting. Comment which task you are taking; use small scoped commits. Coordinate edits to shared core/UI contracts. Avoid overwriting concurrent edits; refresh before commit.
+- Read the relevant ADR and design docs; latest approved decisions in HANDOVER.md supersede obsolete early notes. Preserve older journal entries as history.
+- Keep approved classic Windows-style single-page UI, permanent large map, compact RX/TX/network controls, prominent Tools/Messages/Commands/Settings and planned Images controls. Do not redesign without owner review.
+- Python 3.11+ (3.12 preferred), Windows/Linux, browser frontend plain HTML/CSS/JS, FastAPI, SQLite. Keep frontend/provider independent of core; use specialized existing tools behind adapters, not reinvent decoder/codec. No new paid services/hardware or unreviewed dependency downloads.
+- Run tests and report exact results/environment and untested paths. Never claim tests ran if they didn't. Use synthetic fixtures. Do not commit secrets, personal locations, real radio traffic, private images, runtime DBs or proprietary decoder binaries.
+- RF output is disabled at present. Do not enable real TX, unattended transmission, live decoder ingest, external remote control or location collection without explicit review, appropriate equipment, permission and safety tests. Use own/consenting radios only, no protected/encrypted or unrelated traffic. No blind replay or auto PTT after reconnect. Current loopback API is not an authenticated remote access solution.
+- Update docs/JOURNAL.md, CHANGELOG.md and relevant issue/PR with changes, test evidence, limitations and next steps. Avoid speculative completion percentages.
+
+## Build
+Windows: setup.bat then start.bat; .venv\\Scripts\\python.exe -m pytest.
+Linux: sh setup.sh then sh start.sh; .venv/bin/python -m pytest.
+Python package install: python -m pip install -e ".[test]".
+Browser at http://127.0.0.1:8765. Use separate temporary RADIO_BRIDGE_DATA_DIR for tests. Do not expose port externally.
+Run node --check on changed JS. Current CI workflow targets Windows and Linux; confirm actual results rather than assuming green.
+
+## Start here
+See docs/HANDOVER.md for exact current status, module locations, latest priorities and ownership boundaries. Start with a task not already claimed. Ask owner before architectural changes or purchases.
