@@ -45,3 +45,24 @@ milestone: no ICE/hole punching, no rendezvous server, no relay.
 ## Rollback
 Remove the flag/module and the public-peer allowance; default behaviour is
 unchanged (LAN/overlay only).
+
+## Live verification (2026-11-30, owner's Vodafone PowerHub)
+The first trial reported "no IGD". That was environmental: UPnP was disabled in
+the router's web UI. After enabling it, SSDP discovery returned the
+`Vodafone PowerHub Router` device with a `WANIPConnection` service, and mapping
+worked once two code defects were fixed:
+
+- `upnpclient` marshals `DT_BOOL` arguments by calling `.lower()`, so
+  `NewEnabled=True` raised `AttributeError: 'bool' object has no attribute
+  'lower'`. The argument is now `NewEnabled="1"`.
+- The success log line used a non-existent `LinkManager.local_ip`, which raised
+  inside the lifespan startup hook after the mapping had been created; the
+  mapping was removed and the app exited. It now logs the mapper's address.
+
+Observed with `--net-bind 0.0.0.0 --net-port 8766 --wan-direct`: `mapped=true`,
+external endpoint reported, gateway `Vodafone PowerHub Router`, STUN Full Cone
+with a public UDP endpoint, and the mapping renewed by the running instance and
+removed on shutdown. A connection to the external endpoint from the same LAN
+(carrier hairpin) is refused, as expected for this router, so reachability must
+be tested from a different network. Still unverified: inbound from a second
+network, behaviour across a WAN address change, and long-run lease renewal.
