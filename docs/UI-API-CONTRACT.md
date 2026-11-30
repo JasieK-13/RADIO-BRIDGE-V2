@@ -7,3 +7,7 @@ State snapshot: station {id,name}, mode ("simulation" or "live"), receiver {stat
 Proposed HTTP: GET /api/v1/status, GET /api/v1/events, GET /api/v1/settings, PATCH /api/v1/settings, WS /api/v1/updates. Server-side validation, revisioning, authorization and safety checks required. Live PTT and RF configuration intentionally not part of this UI sprint. Simulation actions must never be routed to hardware. Future live mode separate explicit configuration and authorization. Exact live event schema subject to decoder verification.
 
 UI receives immutable snapshots; backend owns truth. Browser reload or closing must not change radio state. No GPS/voice recording by default; no sensitive payloads in generic logs.
+
+## 2026-11-30 — Messaging and toolbar refinement
+Owner wants minimal demo labels, visible Tools / Messages / Commands / Settings and station message composition. Prominent toolbar and inbox/outbox with local mock compose now implemented; compact simulation status and illustrative-map label remain for clarity. IP text, FM spoken announcements and actual DMR SMS are separate transports; only the first two are intended for the existing analogue-output architecture, subject to implementation and RF authorization. Actual send controls disabled; no live delivery. See [messaging design](MESSAGING-DESIGN.md).
+Mock state now includes outbox [{id,to,text,time,status}], with compose_message action saving only local test drafts. Live messaging endpoint and acknowledgment contract deferred until core network implementation.
