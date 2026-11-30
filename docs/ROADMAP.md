@@ -75,3 +75,6 @@ V1 source recovery is optional, not a blocker. See [clean rebuild plan](V2-CLEAN
 
 ## Hybrid voice acceptance
 In addition to analogue-to-analogue, V2 core includes clear DMR voice decoding to audio, transport over IP, and remote FM output. First verify prerecorded authorized DMR voice fixture → PC audio → remote PC speakers. DMR RF encoding is optional future work. See [hybrid voice design](HYBRID-VOICE.md).
+
+## 2026-11-30 — Mobile stations and SSTV imaging
+Owner requested phone/iPad station operation, SSTV decoding/uploads and configurable camera snapshots/transfers. Preserve all approved map, voice and messaging ideas. Add virtual station role via secure mobile browser first, native physical mobile hosting as later feasibility; add Images toolbar item with expandable gallery and capture settings. SSTV analog PCM decoding/encoding and private IP photo transfer are independent; camera automation opt-in, visible, stoppable, local/private IP by default; RF remains disabled until appropriate equipment and authorization. See [mobile stations](MOBILE-STATIONS.md) and [imaging/SSTV](IMAGING-SSTV.md). Planned only, no implementation or device tests yet. V0.1.0 verification and core voice remain priority. £0 budget.
