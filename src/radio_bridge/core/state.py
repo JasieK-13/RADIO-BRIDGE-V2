@@ -8,6 +8,8 @@ from .paths import data_dir
 from .receive import reduce_receive
 from ..decoders.mock import ACTIONS, MockAdapter
 from ..mapping.geodesy import great_circle_points, haversine_km, initial_bearing_deg, validate_position
+from ..net.addresses import PEER_MESSAGE, is_lan_address
+from ..net.wan import summary as wan_summary
 from ..storage.database import Store
 
 # No seeded sample stations: the station list is user-managed. Positions are
@@ -18,10 +20,8 @@ MAX_STATIONS = 50
 MAX_PEERS = 20
 DEFAULT_AUTO_LOCATION = {"enabled": False, "interval_minutes": 5}
 
-# NET-0/1 milestone restriction (CR-20261130-network-first): peers may only
-# target loopback addresses until the WAN security review enables LAN/WAN.
-LOOPBACK_ONLY_MESSAGE = ("LAN/WAN peer hosts are not enabled yet "
-                         "(WAN security review pending); use 127.0.0.1 or localhost.")
+# CR-20261130-lan-binding: loopback and private LAN peers are allowed for the
+# LAN trial; public/WAN addresses stay refused until the security review.
 
 def timestamp():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -37,15 +37,15 @@ def _normalise_peer_payload(payload):
         raise InvalidAction("Peer name must be 1–32 printable characters.")
     host = payload.get("host")
     if not isinstance(host, str) or not 1 <= len(host) <= 253 or not host.strip():
-        raise InvalidAction("Peer host is required (loopback only in this milestone).")
+        raise InvalidAction("Peer host is required (loopback or private LAN).")
     host = host.strip()
     if host != "localhost":
         try:
             address = ipaddress.ip_address(host)
         except ValueError:
-            raise InvalidAction(LOOPBACK_ONLY_MESSAGE) from None
-        if not address.is_loopback:
-            raise InvalidAction(LOOPBACK_ONLY_MESSAGE)
+            raise InvalidAction(PEER_MESSAGE) from None
+        if not is_lan_address(address):
+            raise InvalidAction(PEER_MESSAGE)
     port = payload.get("port")
     if isinstance(port, bool) or type(port) is not int or not 1024 <= port <= 65535:
         raise InvalidAction("Peer port must be a whole number between 1024 and 65535.")
@@ -134,7 +134,8 @@ class Gateway:
                 "detail": "Peer networking not started (launch with --net-port)",
                 "remote_name": None, "remote_version": None, "latency_ms": None, "last_seen": None,
             })
-        return {"state": "Disabled", "port": None, "local_fingerprint": None, "peers": peers}
+        return {"state": "Disabled", "port": None, "bind": None,
+                "local_fingerprint": None, "wan": wan_summary(), "peers": peers}
 
     def _map_data(self, db, local_name):
         """Stations and geodesic links computed from user-managed positions.

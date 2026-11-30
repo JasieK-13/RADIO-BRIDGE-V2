@@ -22,6 +22,7 @@ from cryptography.hazmat.primitives import serialization
 
 from radio_bridge.core.state import Gateway, InvalidAction
 from radio_bridge.net import protocol
+from radio_bridge.net.addresses import validate_bind_address
 from radio_bridge.net.identity import (
     certificate_pem,
     fingerprint_of_der,
@@ -196,6 +197,14 @@ def test_heartbeat_timing_rule():
 # Identity
 # ---------------------------------------------------------------------------
 
+def test_bind_and_lan_address_validation():
+    for good in ("127.0.0.1", "192.168.1.45", "10.1.2.3", "172.16.5.5", "0.0.0.0", "::1"):
+        assert validate_bind_address(good) == good
+    for bad in ("8.8.8.8", "172.32.0.1", "203.0.113.9", "example.com", ""):
+        with pytest.raises(ValueError):
+            validate_bind_address(bad)
+
+
 def test_identity_is_persistent_and_distinct(tmp_path):
     path_one, fingerprint_one = load_or_create(tmp_path / "one", "LOCAL-AAA")
     path_again, fingerprint_again = load_or_create(tmp_path / "one", "LOCAL-AAA")
@@ -209,6 +218,14 @@ def test_identity_is_persistent_and_distinct(tmp_path):
     assert fingerprint_of_der(der) == fingerprint_one
     _, fingerprint_two = load_or_create(tmp_path / "two", "LOCAL-BBB")
     assert fingerprint_two != fingerprint_one
+
+
+def test_wan_scaffold_is_inert():
+    from radio_bridge.net.wan import summary
+    data = summary()
+    assert data["enabled"] is False
+    assert data["features"]
+    assert all(f["status"] in ("blocked", "planned") for f in data["features"])
 
 
 def test_challenge_signature_roundtrip_and_tamper(tmp_path):
@@ -232,6 +249,7 @@ def test_challenge_signature_roundtrip_and_tamper(tmp_path):
 def test_peer_actions_and_validation(tmp_path):
     gateway = Gateway(tmp_path)
     assert gateway.snapshot()["network"]["state"] == "Disabled"
+    assert gateway.snapshot()["network"]["wan"]["enabled"] is False
     snapshot = gateway.dispatch("add_peer", {"name": "Alpha", "host": "127.0.0.1", "port": 19001})
     peer = snapshot["network"]["peers"][0]
     assert peer["name"] == "Alpha" and peer["status"] == "offline"
@@ -240,7 +258,11 @@ def test_peer_actions_and_validation(tmp_path):
     with pytest.raises(InvalidAction):
         gateway.dispatch("add_peer", {"name": "Dup", "host": "127.0.0.1", "port": 19001})
     with pytest.raises(InvalidAction):
-        gateway.dispatch("add_peer", {"name": "Lan", "host": "192.168.1.9", "port": 19002})
+        gateway.dispatch("add_peer", {"name": "Wan", "host": "203.0.113.9", "port": 19002})
+    lan = gateway.dispatch("add_peer", {"name": "Lan", "host": "192.168.1.50",
+                                        "port": 19009})["network"]["peers"][-1]
+    assert lan["host"] == "192.168.1.50"
+    gateway.dispatch("remove_peer", {"peer_id": lan["id"]})
     with pytest.raises(InvalidAction):
         gateway.dispatch("add_peer", {"name": "Low", "host": "127.0.0.1", "port": 80})
     with pytest.raises(InvalidAction):

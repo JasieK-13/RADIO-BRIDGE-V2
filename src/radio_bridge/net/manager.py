@@ -21,6 +21,7 @@ import uuid
 from cryptography.hazmat.primitives import serialization
 
 from ..storage.database import Store
+from .addresses import validate_bind_address
 from .identity import (
     certificate_pem,
     fingerprint_of_der,
@@ -44,16 +45,13 @@ from .protocol import (
     encode,
     validate,
 )
+from .wan import summary as wan_summary
 
 log = logging.getLogger("radio_bridge.net")
 
 # Capabilities advertised by this milestone's control plane. Honest, minimal.
 # peer_text is the temporary smoke facility (CR-20261130-peer-text-smoke).
 CAPABILITIES = ["control_v1", "peer_text"]
-
-# Inbound peer matching: only loopback addresses are acceptable in this
-# milestone, enforced at peer-add time in core/state.py too.
-LOOPBACK_BIND = "127.0.0.1"
 
 
 class LinkManager:
@@ -75,6 +73,7 @@ class LinkManager:
         self._tasks = []
         self._pending = set()
         self._port = None
+        self._bind = None
         self._listening = False
         self._status_cache = {"state": "Disabled", "port": None,
                               "local_fingerprint": None, "peers": []}
@@ -82,7 +81,7 @@ class LinkManager:
 
     # -- public API ---------------------------------------------------------
 
-    async def start(self, port):
+    async def start(self, port, bind="127.0.0.1"):
         """Begin networking. ``port`` <= 0 leaves the manager disabled."""
         self._loop = asyncio.get_running_loop()
         self._reconfig_event = asyncio.Event()
@@ -93,8 +92,9 @@ class LinkManager:
             self._refresh()
             return
         self._port = int(port)
+        self._bind = validate_bind_address(bind)
         self._server = await asyncio.start_server(
-            self._on_client, host=LOOPBACK_BIND, port=self._port,
+            self._on_client, host=self._bind, port=self._port,
             ssl=self._server_ssl_context())
         self._listening = True
         for peer_id in self.peers:
@@ -102,8 +102,8 @@ class LinkManager:
         self._tasks.append(asyncio.create_task(self._heartbeat_loop()))
         self._tasks.append(asyncio.create_task(self._dial_loop()))
         self._tasks.append(asyncio.create_task(self._reconfig_loop()))
-        log.info("Peer networking listening on %s:%s (loopback only, TLS pinned)",
-                 LOOPBACK_BIND, self._port)
+        log.info("Peer networking listening on %s:%s (TLS pinned)",
+                 self._bind, self._port)
         self._refresh()
 
     async def stop(self):
@@ -599,7 +599,9 @@ class LinkManager:
             self._status_cache = {
                 "state": "Listening" if self._listening else "Disabled",
                 "port": self._port if self._listening else None,
+                "bind": self._bind if self._listening else None,
                 "local_fingerprint": self.identity[1] if self.identity else None,
+                "wan": wan_summary(),
                 "peers": peers,
             }
 

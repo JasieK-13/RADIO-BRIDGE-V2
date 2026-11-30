@@ -14,7 +14,7 @@ class Action(BaseModel):
     action: str = Field(max_length=40)
     payload: dict = Field(default_factory=dict)
 
-def create_app(directory=None, net_port=0):
+def create_app(directory=None, net_port=0, net_bind="127.0.0.1"):
     @asynccontextmanager
     async def lifespan(app):
         gateway = Gateway(directory)
@@ -22,11 +22,12 @@ def create_app(directory=None, net_port=0):
         app.state.gateway = gateway
         try:
             if net_port:
-                # NET-0/1 peer control (CR-20261130-network-first): loopback
-                # only, disabled when no --net-port is given.
+                # NET-0/1 peer control (CR-20261130-network-first): disabled by
+                # default; LAN binding only via explicit --net-bind
+                # (CR-20261130-lan-binding).
                 manager = LinkManager(directory)
                 gateway.attach_network(manager)
-                await manager.start(net_port)
+                await manager.start(net_port, bind=net_bind)
             yield
         finally:
             if manager is not None:

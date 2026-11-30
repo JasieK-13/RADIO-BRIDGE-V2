@@ -7,6 +7,8 @@
 - **Temporary test messaging** (CR-20261130-peer-text-smoke, owner-requested): text-only `MSG` frames over the authenticated link, connected peers only, inbox/outbox records with an explicit "test; no receipt" status, no retries or offline queueing. Not D02 — D02 remains unchecked. Tests extended (schema limits, A→B/B→A round-trip, offline refusal).
 - **UI**: dedicated **Server / Peers** tab (server state and control port, local TLS fingerprint with copy, peer list with verify/enable/remove, add-peer form, and a clear note listing planned-but-unimplemented network settings); the Station network panel links to it; Settings now shows station identity and network summary alongside the existing name/position/device-location settings.
 - **Fix**: the one-second dashboard re-render no longer resets the caret to the start of a focused text field — text and selection (including the peer-message box) are preserved across renders.
+- **Private LAN trial support** (CR-20261130-lan-binding, owner-requested): `--net-bind ADDR` (default `127.0.0.1`) accepts loopback, private LAN and explicit `0.0.0.0`; public addresses are refused. Peer hosts likewise accept loopback/private LAN. The UI shows the bind address. No UPnP/NAT traversal/discovery/relay.
+- **WAN scaffolding** (CR-20261130-wan-scaffold, owner-requested): the snapshot and Server / Peers tab describe the planned WAN capabilities (public binding, NAT traversal, discovery, relay, data saver, IP family) as **disabled**; no WAN code path exists and nothing can be switched on.
 
 ## 0.1.0 — in development
 - Approved classic map-first UI, simulation provider and persistent backend provider.
