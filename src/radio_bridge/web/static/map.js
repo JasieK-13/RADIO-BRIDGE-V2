@@ -10,7 +10,7 @@
   const LAYER_ITEMS=[["stations","Stations"],["links","IP links"],["rx","RX estimate"],["tx","TX estimate"],["gps","GPS reports"],["trail","GPS trail"],["estimate","Inferred area"]];
   let lastState=null,attachScheduled=false;
   let map=null,container=null,stationLayer=null,linkLayer=null,ringLayer=null,gpsLayer=null,fallbackEl=null;
-  let fitted=false,lastW=0,lastH=0;
+  let fitted=false,lastW=0,lastH=0,resizeObserver=null;
   let draftStation="local",draftLat="",draftLon="",draftsInit=false;
   let newNameDraft="",newLatDraft="",newLonDraft="",newFakeDraft=false;
   let autoKey="",autoTimer=null,probing=false,lastAutoFix=null;
@@ -135,7 +135,7 @@
       return;
     }
     if(fallbackEl&&fallbackEl.parentNode)fallbackEl.remove();
-    if(!container){container=document.createElement("div");container.id="rb-map";}
+    if(!container){container=document.createElement("div");container.id="rb-map";if(typeof ResizeObserver!=="undefined"){resizeObserver=new ResizeObserver(()=>{if(map&&container.clientWidth>0&&container.clientHeight>0)map.invalidateSize({pan:false});});resizeObserver.observe(container);}}
     if(container.parentNode!==mount)mount.appendChild(container);
     if(!map)initLeaflet();
     updateLayers(lastState);
@@ -293,12 +293,16 @@
   document.addEventListener("input",e=>{
     if(e.target&&e.target.id==="map-lat")draftLat=e.target.value;
     else if(e.target&&e.target.id==="map-lon")draftLon=e.target.value;
+    else if(e.target&&e.target.id==="map-new-name")newNameDraft=e.target.value;
+    else if(e.target&&e.target.id==="map-new-lat")newLatDraft=e.target.value;
+    else if(e.target&&e.target.id==="map-new-lon")newLonDraft=e.target.value;
   });
   document.addEventListener("change",e=>{
     if(e.target&&e.target.id==="map-station"&&lastState){
       draftStation=e.target.value;
       const st=stationById(lastState,e.target.value==="local"?(lastState.station&&lastState.station.id):e.target.value);
-      if(st){draftLat=String(st.latitude);draftLon=String(st.longitude);}
+      if(st){draftLat=String(st.latitude??"");draftLon=String(st.longitude??"");}else{draftLat="";draftLon="";}
+      const lat=document.getElementById("map-lat"),lon=document.getElementById("map-lon");if(lat)lat.value=draftLat;if(lon)lon.value=draftLon;
     }else if(e.target&&e.target.id==="map-new-fake"){
       newFakeDraft=e.target.checked;
     }else if(e.target&&e.target.id==="map-auto-location"){
