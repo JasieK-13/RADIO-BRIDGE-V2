@@ -3,7 +3,7 @@
 Date: 2026-11-30. Owner approved modular clean rebuild, browser UI initially, Windows/Linux portability, decoder selected by compatibility tests, core communication before feature expansion, £0 initial spending. While away from the PC, owner wants to review and refine the interface.
 
 ## Design direction
-- Responsive classic utility: horizontal tabs, light grey workspace, compact controls; always visible simulation and TX safety status.
+- Responsive classic utility: single desktop workspace, light grey panels, compact controls; always visible simulation and TX safety status.
 - Overview: receiver/transmitter/network states, recent activity, quick simulation controls.
 - Radio: hardware/decoder status and eventual configuration.
 - Network: peer health and future voice routing.
@@ -27,3 +27,6 @@ Check layout on narrow phone and desktop; verify labels and navigation; simulate
 
 ## 2026-11-30 — Classic utility visual direction
 Owner prefers a classic Windows-inspired utility, not a futuristic AI dashboard or excessively retro Windows 95 clone. Use a light grey workspace, restrained blue title strip, Tahoma/Segoe UI/Arial typography, square group boxes, lightly beveled buttons, compact horizontal tabs, white event tables, small status LEDs and a conventional status bar. No oversized KPI cards, gradients except subtle native-style button shading, decorative graphics or unnecessary animation. Desktop-first density with mobile-friendly tab scrolling and larger touch targets. Keep CSS/view separate from provider/API; no changes to the radio architecture. The simulation remains RF-disabled. Visual review and browser testing pending.
+
+## 2026-11-30 — Single-page desktop workspace
+Owner prefers all day-to-day operations on one PC page without crowding. Replace separate page tabs with a compact always-visible status strip, left column (receiver, transmitter, network), right column (scrollable/filterable event log, recent SMS and GPS reports), and collapsed in-place panels for simulation tools, map/coverage, commands and settings. Mobile stacks the columns without hiding functions. No artificial readings, no active RF output, no live map yet. Keep mock provider/API contract separate; preserve opened panels and filter across state updates. Aim for a common 1366x768 desktop workspace, subject to actual browser testing. Avoid adding a full-size map or spectrum to the main view until useful; optional expandable panels later. Browser/hardware testing pending.
