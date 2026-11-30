@@ -189,3 +189,11 @@ Checksums on the LAN page regenerated. Protocol remains v2; relay, advertisement
 **Reachable stations by default (owner request 2026-11-30):** the hub should be the fallback for stations that cannot be reached, while reachable stations link directly. UPnP mapping is now attempted by default on a LAN bind (`--no-upnp` to opt out, `--wan-direct` to force). Mapped stations publish their endpoint, the hub advertises it and peers auto-dial, so the mesh forms without router changes on the receiving side. A failed mapping leaves the station dial-only and the relay still works.
 
 **Multi-hop relay (owner request 2026-11-30):** "make sure the network is intact and can relay others regardless of whether the hub is online". Relaying already lived in every station, not just the hub; it was limited to one hop. It now forwards up to 3 hops with a per-station seen-id guard against loops, so a message can cross A-B-C-D when the direct links exist, with or without the original hub. Stations with no path simply drop the frame and record a NETWORK event; nothing is queued for later.
+
+**Multi-hop / reachable-by-default client builds (2026-11-30):** rebuilt from `33c2400` (develop).
+- Windows exe: `radio-bridge-windows.exe` (26,246,043 bytes), SHA-256 `766533ec27f0f465ce818ec01890de38569ccb3b66b7acda9279e7c34a646023`
+- Linux AppImage: `radio-bridge-0.1.0-x86_64.AppImage` (27,224,568 bytes), SHA-256 `b2ba9e8afc4ce85a3ee0fb1efa1c64b9d4df0eb0b5498a3e38aa139244ea2874`
+- Linux .deb: `radio-bridge_0.1.0_amd64.deb` (26,093,320 bytes), SHA-256 `49f2f26d4e6ab24d7ed62521e6d823a26706d9e26a685baa60e1a47ea6f0120a`
+- Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,253,387 bytes), SHA-256 `55e0830d171a9a25c9dbfd0babb60e679f3e869ac03dd6648c8018b75648fe57`
+- Linux one-file binary: `radio-bridge` (26,468,376 bytes), SHA-256 `8e71507e6fe8330fb31ed7cfe55469f7c3099f8c52a884a6c1aa80db4da48425`
+Hub restarted from source at the same commit (UPnP mapping recreated, Full Cone). Download page regenerated.
