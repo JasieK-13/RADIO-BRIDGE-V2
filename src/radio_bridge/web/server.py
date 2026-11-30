@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from ..core.state import Gateway, InvalidAction
 from ..decoders.discovery import discover
+from ..audio.control import AudioControl, router as audio_router
 
 class Action(BaseModel):
     action: str = Field(max_length=40)
@@ -17,10 +18,14 @@ def create_app(directory=None):
     @asynccontextmanager
     async def lifespan(app):
         app.state.gateway = Gateway(directory)
+        app.state.audio = AudioControl()
         try:
             yield
         finally:
-            app.state.gateway.stop()
+            try:
+                app.state.audio.close()
+            finally:
+                app.state.gateway.stop()
 
     app = FastAPI(title="Radio Bridge V2", version="0.1.0", lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)
@@ -60,5 +65,6 @@ def create_app(directory=None):
         except InvalidAction as exc:
             raise HTTPException(400, str(exc)) from exc
 
+    app.include_router(audio_router)
     app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="ui")
     return app

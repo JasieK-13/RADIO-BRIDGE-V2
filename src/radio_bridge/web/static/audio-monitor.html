@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radio Bridge — local audio monitor</title><link rel="stylesheet" href="/audio-monitor.css"></head>
+<body><main>
+<header><strong>RADIO BRIDGE V2 — AUDIO MONITOR</strong><a href="/">Return to dashboard</a></header>
+<section><h2>Local receive audio</h2>
+<p>Temporary test monitor. Public broadcast or authorized audio only. No network routing, recording or RF output.</p>
+<form id="config"><label for="input">Cable recording input</label><select id="input" required></select>
+<label for="output">Physical speakers or headphones</label><select id="output" required></select>
+<label for="seconds">Test duration (seconds)</label><input id="seconds" type="number" min="1" max="120" value="30" required>
+<label class="confirm"><input id="confirm" type="checkbox" required> I confirm the input carries authorized audio, the output is physical speakers/headphones, and all transmitters are disconnected.</label>
+<div class="buttons"><button type="button" id="refresh">Refresh devices</button><button id="start" type="submit">Start monitor</button><button type="button" id="stop">Stop monitor</button></div></form>
+<p id="error" role="alert"></p></section>
+<section><h2>Monitor status: <span id="state">Connecting</span></h2>
+<p id="stats">No audio session yet.</p><small>Queue counters are diagnostic only; they do not measure end-to-end latency. A session expires automatically and never restarts automatically.</small></section>
+</main><script src="/audio-monitor.js"></script></body></html>
