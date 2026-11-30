@@ -161,3 +161,11 @@ Limits recorded in the CR: text only, one hop, max 20 stations, hub can read rel
 Also refreshed the coturn STUN exposure: UDP 3478 mapped through UPnP again with a two-hour lease; the app keeps doing its own lookup at startup.
 
 Tests: 92 passed (Windows 11, Python 3.14.10), including a hub with two stations where the relayed message arrives with the correct origin. Both clients need rebuilding for protocol v2.
+
+**Protocol v2 client builds published (2026-11-30):** relay/advertise build; old v1 clients are refused with `version_mismatch` by the v2 hub.
+- Windows exe: `radio-bridge-windows.exe` (26,239,710 bytes), SHA-256 `7f5e6034602e5e892ad31703bf590c457f2fbd9711ebc69b9dd491ee81a33e03`
+- Linux AppImage: `radio-bridge-0.1.0-x86_64.AppImage` (27,220,472 bytes), SHA-256 `e1e180985dcbd4ab9f1b107c1e0acae28fb7b12d01be9972be1ab7784713bcc5`
+- Linux .deb: `radio-bridge_0.1.0_amd64.deb` (26,087,500 bytes), SHA-256 `a1d07f8efa33328b89682817a086b4f12e5f7774978c8bf66371456797164269`
+- Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,247,169 bytes), SHA-256 `1cc39d44b7b90026cbb608ebf17b0cd9f182e0b055374e35e70f2e3c519a518e`
+- Linux one-file binary: `radio-bridge` (26,462,784 bytes), SHA-256 `d338bdf18c8a42095fb6987ff1fae4911c17bfe8db75be631ae682b15cc25326`
+Download page regenerated at `http://192.168.1.45:5544/`; the PC hub was restarted on v2 with a fresh UPnP mapping and a clean log.
