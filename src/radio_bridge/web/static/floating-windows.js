@@ -11,6 +11,13 @@
     win.style.left=Math.max(0,Math.min(maxX,x))+"px";
     win.style.top=Math.max(0,Math.min(maxY,y))+"px";
   }
+  function saveRect(id,win){const r=win.getBoundingClientRect();window.RadioUISettings.setWindow(id,{x:r.left,y:r.top,w:r.width,h:r.height});}
+  function fit(win,rect){
+    win.style.width=Math.min(window.innerWidth,Math.max(Math.min(250,window.innerWidth),rect.w))+"px";
+    win.style.height=Math.min(Math.max(1,window.innerHeight-12),Math.max(Math.min(140,Math.max(1,window.innerHeight-12)),rect.h))+"px";
+    clamp(win,rect.x,rect.y);
+  }
+  function defaultPosition(win,offset=0){win.style.width="";win.style.height="";clamp(win,Math.max(8,(window.innerWidth-win.offsetWidth)/2)+offset,65+offset);}
   function refresh(id,section){
     const item=windows.get(id);if(!item||!section)return;
     item.title.textContent=section.title;
@@ -37,7 +44,7 @@
     const grip=document.createElement("button");grip.type="button";grip.className="rb-window-grip";grip.textContent="◢";grip.setAttribute("aria-label","Resize window; arrow keys change size");
     bar.append(title,close);win.append(bar,body,grip);host.append(win);
     const item={win,title,body,html:section.body,pending:null};windows.set(id,item);
-    raise(win);const offset=(windows.size-1)*24;clamp(win,Math.max(8,(window.innerWidth-win.offsetWidth)/2)+offset,65+offset);
+    raise(win);const saved=window.RadioUISettings.windowRect(id);if(saved)fit(win,saved);else defaultPosition(win,(windows.size-1)*24);
     close.addEventListener("click",()=>{
       windows.delete(id);win.remove();
       document.querySelector('#nav [data-open="'+id+'"]')?.focus({preventScroll:true});
@@ -58,7 +65,7 @@
       if(drag&&drag.id===e.pointerId)clamp(win,e.clientX-drag.x,e.clientY-drag.y);
     });
     for(const name of ["pointerup","pointercancel","lostpointercapture"]){
-      bar.addEventListener(name,e=>{if(drag&&drag.id===e.pointerId)drag=null;});
+      bar.addEventListener(name,e=>{if(drag&&drag.id===e.pointerId){drag=null;saveRect(id,win);}});
     }
     let sizing=null;
     function resizeTo(width,height){
@@ -73,21 +80,22 @@
       grip.setPointerCapture(e.pointerId);
     });
     grip.addEventListener("pointermove",e=>{if(sizing&&sizing.id===e.pointerId)resizeTo(sizing.w+e.clientX-sizing.x,sizing.h+e.clientY-sizing.y);});
-    for(const name of ["pointerup","pointercancel","lostpointercapture"])grip.addEventListener(name,e=>{if(sizing&&sizing.id===e.pointerId)sizing=null;});
+    for(const name of ["pointerup","pointercancel","lostpointercapture"])grip.addEventListener(name,e=>{if(sizing&&sizing.id===e.pointerId){sizing=null;saveRect(id,win);}});
     grip.addEventListener("keydown",e=>{
       if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key))return;e.preventDefault();
-      resizeTo(win.offsetWidth+(e.key==="ArrowRight"?20:e.key==="ArrowLeft"?-20:0),win.offsetHeight+(e.key==="ArrowDown"?20:e.key==="ArrowUp"?-20:0));
+      resizeTo(win.offsetWidth+(e.key==="ArrowRight"?20:e.key==="ArrowLeft"?-20:0),win.offsetHeight+(e.key==="ArrowDown"?20:e.key==="ArrowUp"?-20:0));saveRect(id,win);
     });
     // Keyboard alternative to dragging: focus title bar, use arrow keys.
     bar.tabIndex=0;bar.setAttribute("aria-label","Window title; arrow keys move window");
     bar.addEventListener("keydown",e=>{
       if(e.target!==bar||!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key))return;
       e.preventDefault();const r=win.getBoundingClientRect();
-      clamp(win,r.left+(e.key==="ArrowLeft"?-20:e.key==="ArrowRight"?20:0),r.top+(e.key==="ArrowUp"?-20:e.key==="ArrowDown"?20:0));
+      clamp(win,r.left+(e.key==="ArrowLeft"?-20:e.key==="ArrowRight"?20:0),r.top+(e.key==="ArrowUp"?-20:e.key==="ArrowDown"?20:0));saveRect(id,win);
     });
     bar.focus({preventScroll:true});
   }
   function refreshAll(sections){for(const id of windows.keys())refresh(id,sections[id]);}
-  window.addEventListener("resize",()=>{for(const {win} of windows.values()){const r=win.getBoundingClientRect();clamp(win,r.left,r.top);}});
+  window.addEventListener("resize",()=>{for(const {win} of windows.values()){const r=win.getBoundingClientRect();fit(win,{x:r.left,y:r.top,w:r.width,h:r.height});}});
+  document.addEventListener("rb-layout-reset",()=>{let i=0;for(const {win} of windows.values())defaultPosition(win,(i++)*24);});
   window.RadioWindows={open,refreshAll,host};
 })();
