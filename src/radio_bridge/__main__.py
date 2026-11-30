@@ -1,0 +1,34 @@
+import argparse
+import logging
+from logging.handlers import RotatingFileHandler
+import webbrowser
+import uvicorn
+from .core.paths import data_dir
+from .web.server import create_app
+
+def main():
+    parser = argparse.ArgumentParser(description="Radio Bridge V2 — local simulation")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--open-browser", action="store_true")
+    args = parser.parse_args()
+    if not 1024 <= args.port <= 65535:
+        parser.error("port must be between 1024 and 65535")
+    directory = data_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(directory / "application.log", maxBytes=1_000_000, backupCount=3, encoding="utf-8")
+    logging.basicConfig(level=logging.INFO, handlers=[handler, logging.StreamHandler()], format="%(asctime)s %(levelname)s %(message)s")
+    logging.info("Simulation mode, RF disabled. Data directory: %s", directory)
+    url = f"http://127.0.0.1:{args.port}/"
+    print(f"Open {url} — Ctrl+C stops the server.")
+    class Server(uvicorn.Server):
+        async def startup(self, sockets=None):
+            await super().startup(sockets=sockets)
+            if self.started and args.open_browser:
+                try:
+                    webbrowser.open(url)
+                except Exception:
+                    logging.warning("Browser could not open; use the printed URL.")
+    Server(uvicorn.Config(create_app(directory), host="127.0.0.1", port=args.port, access_log=False)).run()
+
+if __name__ == "__main__":
+    main()
