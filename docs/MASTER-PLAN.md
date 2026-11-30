@@ -31,6 +31,7 @@ Unchecked = pending, in progress, branch-only or verification outstanding. A che
 - [ ] G03 Fixture audio intelligible; buffer limits, latency, malformed input, reset and recovery tested.
 
 ## V0.4 — Internet communication (P0; #3)
+- [ ] N00 Early NET-0/1 local control connectivity proof (CR-20261130-network-first): two isolated instances, authenticated peer identity/capabilities, heartbeat, reconnect and bounded protocol tests; may run in parallel with A01/R01. No WAN or physical TX. N01/N02/G04 still required.
 - [ ] N01 Two simulated nodes, stable station identities and capabilities; authenticated peer transport and explicit routing. Private overlay candidate Tailscale; GStreamer RTP/Opus candidate for voice, reliable separate metadata/control. Prove choice before committing.
 - [ ] N02 Half-duplex arbitration, no feedback loops, queue/expiry/deduplication, heartbeat, offline status, reconnect; no automatic PTT resumption. Measure latency and packet loss.
 - [ ] G04 Bidirectional audio between two computers/virtual nodes, no physical TX, outage/failure tests.
@@ -81,3 +82,6 @@ Unchecked = pending, in progress, branch-only or verification outstanding. A che
 
 ## Parallel work and checkpoints
 Silvasta currently owns map M1; dark theme and LoRa proposed. JasieK/ChatGPT reserves A01 #10. Shared integration and acceptance on owner return; no merge yet. See SHARED-DEVELOPMENT.md for exact workflow. Before starting, refresh branch/PR status. Separate feature branches, one scoped task, early draft PR, review before merge, full regression after merge. Never sacrifice core voice for side features. If a later feature discovers a dependency, log a proposed change and coordinate; do not silently rewrite the plan. See CHANGE-CONTROL.md.
+
+## 2026-11-30 — Early connectivity change (CR-20261130-network-first)
+Owner authorized earlier networking for easier multi-instance tests. See [change record](CR-20261130-NETWORK-FIRST.md). NET-0/1 loopback-first authenticated station control, separate runtime dirs/ports, identities, heartbeat/reconnect may proceed in parallel with A01 PCM and receiver preparation; NET-2 media requires agreed PCM contract, G04 voice gate unchanged. Silvasta networking #3; JasieK/ChatGPT audio #10; coordinate shared files. Map M1 integrated according to current master plan, acceptance pending. feature/network-plan contains proposed design only at initial check; no runtime networking implementation verified. Direct-first P2P/rendezvous, standards-based NAT traversal and relay/overlay options require separate security/technical review before WAN deployment; no router changes, public dashboard, RF or spending. All checklist items and acceptance gates remain. This supersedes previous strict sequential scheduling and old map-branch ownership notes, not the product architecture.
