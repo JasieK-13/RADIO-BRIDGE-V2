@@ -141,6 +141,16 @@ class Link:
             if self._outstanding_ping and self._outstanding_ping[0] == message["ping_seq"]:
                 self.latency_ms = monotonic_ms() - message["t_ms"]
                 self._outstanding_ping = None
+        elif message["type"] == "MSG":
+            if message["seq"] <= self.last_rx_seq:
+                return
+            self.last_rx_seq = message["seq"]
+            self._note_rx()
+            # Temporary test messaging (CR-20261130-peer-text-smoke).
+            try:
+                self.manager.on_peer_message(self, message)
+            except Exception:  # pragma: no cover - must never kill the link
+                log.exception("Peer message handler failed")
         elif message["type"] == "ERROR":
             self._note_rx()
             self._fail("error", "%s: %s" % (message["code"], message["reason"]))

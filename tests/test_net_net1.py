@@ -95,6 +95,15 @@ def test_schema_validation():
                               "reason": "x"}) == "unknown error code"
     assert protocol.validate({"type": "PONG", "seq": 1, "session": "s1", "t_ms": 5,
                               "ping_seq": 0}) is None
+    # Temporary test messaging (CR-20261130-peer-text-smoke).
+    assert protocol.validate({"type": "MSG", "seq": 3, "session": "s1",
+                              "msg_id": "ab" * 16, "body": "hello"}) is None
+    assert protocol.validate({"type": "MSG", "seq": 3, "session": "s1",
+                              "msg_id": "ab" * 16, "body": "   "}) == "invalid message body"
+    assert protocol.validate({"type": "MSG", "seq": 3, "session": "s1",
+                              "msg_id": "ab" * 16, "body": "x" * 501}) == "invalid message body"
+    assert protocol.validate({"type": "MSG", "seq": 3, "session": "s1",
+                              "msg_id": "zz", "body": "hi"}) == "invalid message id"
 
 
 # ---------------------------------------------------------------------------
@@ -245,6 +254,10 @@ def test_peer_actions_and_validation(tmp_path):
     gateway.dispatch("set_peer_enabled", {"peer_id": peer["id"], "enabled": True})
     with pytest.raises(InvalidAction):  # nothing pinned yet to verify
         gateway.dispatch("verify_peer", {"peer_id": peer["id"]})
+    with pytest.raises(InvalidAction):  # networking not attached in this instance
+        gateway.dispatch("send_peer_message", {"peer_id": peer["id"], "body": "hi"})
+    with pytest.raises(InvalidAction):
+        gateway.dispatch("send_peer_message", {"peer_id": "PR-missing", "body": "hi"})
 
     for offset in range(1, 20):
         gateway.dispatch("add_peer", {"name": "P%d" % offset, "host": "127.0.0.1",
@@ -406,6 +419,42 @@ def test_disconnect_marks_offline_and_reconnects(pair):
     wait_status(b, _connected, label="B reconnects")
     # Reconnect must not enable TX or resume anything.
     assert a.status()["transmitter"]["enabled"] is False
+
+
+def test_peer_text_message_roundtrip(pair):
+    """Temporary smoke messaging (CR-20261130-peer-text-smoke)."""
+    a, b = pair
+    wait_status(a, _connected, label="A connected")
+    wait_status(b, _connected, label="B connected")
+    peer_a = _peer(a.status())
+    a.action("send_peer_message", {"peer_id": peer_a["id"], "body": "ping from A"})
+    inbox_b = wait_status(b, lambda s: any(m.get("text") == "ping from A" for m in s["messages"]),
+                          label="B inbox")
+    message = next(m for m in inbox_b["messages"] if m["text"] == "ping from A")
+    assert message["from"] == "Alpha"  # B's configured label for A
+    assert message.get("transport") == "peer (test)"
+    assert "Queued" in a.status()["outbox"][0]["status"]
+    # Reply direction.
+    peer_b = _peer(b.status())
+    b.action("send_peer_message", {"peer_id": peer_b["id"], "body": "pong from B"})
+    wait_status(a, lambda s: any(m.get("text") == "pong from B" for m in s["messages"]),
+                label="A inbox")
+    # Overlong body is rejected before sending.
+    response = httpx.post(a.base + "/api/v1/actions",
+                          json={"action": "send_peer_message",
+                                "payload": {"peer_id": peer_a["id"], "body": "x" * 501}},
+                          headers=HEADERS, timeout=5.0)
+    assert response.status_code == 400
+    # Offline peer is refused, not silently queued.
+    b.kill()
+    wait_status(a, lambda s: _peer(s).get("status") == "offline", timeout=15,
+                label="B offline")
+    response = httpx.post(a.base + "/api/v1/actions",
+                          json={"action": "send_peer_message",
+                                "payload": {"peer_id": peer_a["id"], "body": "nope"}},
+                          headers=HEADERS, timeout=5.0)
+    assert response.status_code == 400
+    assert "not connected" in response.json()["detail"]
 
 
 def test_untrusted_fingerprint_is_refused_without_retry(tmp_path):

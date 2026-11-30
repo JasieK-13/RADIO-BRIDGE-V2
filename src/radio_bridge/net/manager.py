@@ -48,7 +48,8 @@ from .protocol import (
 log = logging.getLogger("radio_bridge.net")
 
 # Capabilities advertised by this milestone's control plane. Honest, minimal.
-CAPABILITIES = ["control_v1"]
+# peer_text is the temporary smoke facility (CR-20261130-peer-text-smoke).
+CAPABILITIES = ["control_v1", "peer_text"]
 
 # Inbound peer matching: only loopback addresses are acceptable in this
 # milestone, enforced at peer-add time in core/state.py too.
@@ -140,6 +141,41 @@ class LinkManager:
             return {"state": cache["state"], "port": cache["port"],
                     "local_fingerprint": cache["local_fingerprint"],
                     "peers": [dict(p) for p in cache["peers"]]}
+
+    # -- temporary test messaging (CR-20261130-peer-text-smoke) --------------
+
+    def send_peer_message(self, peer_id, body):
+        """Thread-safe queue of a test text MSG on an established link."""
+        if self._loop is None:
+            return
+        text = (body or "").strip()[:500]
+        if not text:
+            return
+        self._loop.call_soon_threadsafe(self._queue_message, peer_id, text)
+
+    def _queue_message(self, peer_id, body):
+        link = self.links.get(peer_id)
+        if link is None:
+            log.info("Peer message dropped: %s is not connected", peer_id)
+            return
+        link.send({"type": "MSG", "session": link.session,
+                   "msg_id": uuid.uuid4().hex, "body": body})
+
+    def on_peer_message(self, link, message):
+        """Store an inbound test message in the local inbox."""
+        body = (message.get("body") or "").strip()
+        if not body:
+            return
+        peer = self.peers.get(link.peer_id, {})
+        sender = peer.get("name") or link.remote_name or link.remote_id
+        try:
+            with self.store.connect() as db:
+                self.store.add(db, "messages", {"from": sender, "from_id": link.remote_id,
+                                                "text": body[:500], "time": _utc_now(),
+                                                "transport": "peer (test)"})
+        except Exception:  # pragma: no cover - never crash the link
+            log.exception("Could not store peer message")
+        self._event("NETWORK", "Peer message received from %s" % sender)
 
     # -- configuration ------------------------------------------------------
 

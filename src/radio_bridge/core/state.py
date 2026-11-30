@@ -252,6 +252,26 @@ class Gateway:
                     raise InvalidAction("Probe interval must be a whole number of minutes between 1 and 60.")
                 self.store.set_setting(db, "auto_location", {"enabled": enabled, "interval_minutes": interval})
                 self.event(db, "SETTINGS", "Automatic location probing " + ("enabled" if enabled else "disabled"))
+            elif action == "send_peer_message":
+                # Temporary smoke facility (CR-20261130-peer-text-smoke).
+                peer_id, body = payload.get("peer_id"), payload.get("body")
+                peers = self.store.setting(db, "net_peers", []) or []
+                peer = next((p for p in peers if p.get("id") == peer_id), None)
+                if peer is None:
+                    raise InvalidAction("Unknown peer.")
+                if not isinstance(body, str) or not 1 <= len(body.strip()) <= 500:
+                    raise InvalidAction("Peer message must be 1–500 characters.")
+                if self.network is None:
+                    raise InvalidAction("Peer networking is not running.")
+                current = next((p for p in self.network.status().get("peers", [])
+                                if p.get("id") == peer_id), None)
+                if current is None or current.get("status") != "connected":
+                    raise InvalidAction("Peer is not connected; nothing was sent.")
+                self.network.send_peer_message(peer_id, body)
+                self.store.add(db, "outbox", {"to": peer.get("id"), "to_name": peer.get("name"),
+                                              "text": body.strip(), "time": timestamp(),
+                                              "status": "Queued to peer link (test; no receipt)"})
+                self.event(db, "NETWORK", "Test peer message queued for %s" % peer.get("name"))
             elif action == "rename":
                 name = payload.get("name")
                 if not isinstance(name, str) or not 1 <= len(name.strip()) <= 32 or not name.strip().isprintable():

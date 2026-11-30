@@ -20,7 +20,7 @@ MAX_CAP_CHARS = 16
 MAX_CERT_PEM_CHARS = 8192
 MAX_MESSAGES_PER_WINDOW = 40
 RATE_WINDOW_SECONDS = 10.0
-MESSAGE_TYPES = ("HELLO", "CHALLENGE", "AUTH", "HELLO_ACK", "PING", "PONG", "ERROR")
+MESSAGE_TYPES = ("HELLO", "CHALLENGE", "AUTH", "HELLO_ACK", "PING", "PONG", "MSG", "ERROR")
 ERROR_CODES = (
     "unknown_peer",
     "ambiguous_peer",
@@ -82,6 +82,7 @@ _SCHEMA = {
     "HELLO_ACK": {"station_id": str, "name": str, "protocol_version": int, "session": str, "caps": list},
     "PING": {"session": str, "t_ms": (int, float)},
     "PONG": {"session": str, "t_ms": (int, float), "ping_seq": int},
+    "MSG": {"session": str, "msg_id": str, "body": str},
     "ERROR": {"session": str, "code": str, "reason": str},
 }
 
@@ -142,6 +143,17 @@ def validate(message):
             int(message["signature"], 16)
         except ValueError:
             return "invalid signature"
+    if mtype == "MSG":
+        # Temporary smoke facility (CR-20261130-peer-text-smoke): text only.
+        body = message["body"]
+        if not isinstance(body, str) or not 1 <= len(body.strip()) <= 500:
+            return "invalid message body"
+        if len(message["msg_id"]) != 32:
+            return "invalid message id"
+        try:
+            int(message["msg_id"], 16)
+        except ValueError:
+            return "invalid message id"
     if mtype == "ERROR":
         if message["code"] not in ERROR_CODES:
             return "unknown error code"
