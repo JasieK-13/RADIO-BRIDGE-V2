@@ -57,7 +57,7 @@ def speaker_block(data, channels):
     return b"".join(struct.pack("<h", v // 4) * channels
                     for (v,) in struct.iter_unpack("<h", data))
 
-def monitor(sd, input_id, output_id, seconds=30):
+def monitor(sd, input_id, output_id, seconds=30, *, confirmed=False, stop_event=None, report=None):
     if type(seconds) is not int or not 1 <= seconds <= 120:
         raise ValueError("Choose a duration of 1–120 seconds")
     if min(input_id, output_id) < 0 or input_id == output_id:
@@ -76,7 +76,11 @@ def monitor(sd, input_id, output_id, seconds=30):
     sd.check_input_settings(device=input_id, channels=channels, dtype="int16", samplerate=RATE)
     sd.check_output_settings(device=output_id, channels=out_channels, dtype="int16", samplerate=RATE)
     print("Input:", source["name"], "\nOutput:", sink["name"], flush=True)
-    if input("Confirm public broadcast/authorized audio, physical speakers, TX disconnected. Type YES: ").strip() != "YES":
+    if not confirmed and input("Confirm public broadcast/authorized audio, physical speakers, TX disconnected. Type YES: ").strip() != "YES":
+        return
+    stop_event = stop_event if stop_event is not None else Event()
+    report = report if report is not None else lambda status: print(status, flush=True)
+    if stop_event.is_set():
         return
     q = MonitorQueue()
     failed = Event()
@@ -117,16 +121,21 @@ def monitor(sd, input_id, output_id, seconds=30):
                                     channels=out_channels, dtype="int16", callback=on_output) as out:
                 print("Live monitor running. Ctrl+C to stop.", flush=True)
                 start = monotonic()
-                while monotonic() - start < seconds:
-                    if failed.wait(min(1, max(0, seconds - (monotonic() - start)))):
+                next_report = start
+                while not stop_event.is_set() and monotonic() - start < seconds:
+                    if failed.wait(min(0.1, max(0, seconds - (monotonic() - start)))):
                         raise RuntimeError(errors[0])
                     if not inp.active or not out.active:
                         raise RuntimeError("Audio stream stopped unexpectedly")
-                    print(q.status(), flush=True)
+                    now = monotonic()
+                    if now >= next_report:
+                        report(q.status())
+                        next_report = now + 1
     except KeyboardInterrupt:
         print("Stopped by user.")
     finally:
         q.clear()
+    report(q.status())
     print("Final:", q.status(), flush=True)
     print("Monitor closed. No recording retained.")
 
