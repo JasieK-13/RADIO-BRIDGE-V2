@@ -5,6 +5,7 @@
 - The refusal message for a public host now names both flags instead of only mentioning a security review, and the Server / Peers hint text matches.
 - Tests: **83 passed** locally (Windows 11, Python 3.14.10). New coverage: `create_app(..., allow_public_peers=True)` accepts a public peer over the action API, the default still returns 400, and the error text names `--allow-public-peers`.
 - Nothing else changes: no public binding, no relay, no ICE; the listener and the security review boundary are untouched.
+- Artefacts rebuilt from this commit: AppImage `e730f0f0fef56a19559d7b4c5bb15915852f5df9f8c00a934a886a20c62b1217`, .deb `771a7e727eee203da8df89da3624c172520e4bb0c08846ecd7d5f68f5ca1718e`, tarball `d247e3c22a90a2c4434bdd45d2551ee87a57a31ad2067b47a3420ab6f447c02b`, binary `81beaccb7e01e25697d0d95db07fc7912ac88167ab07cf77f90740deae069ec9`; the frozen binary lists the new flag.
 
 ## 2026-11-30 — UPnP WAN-direct fix and live router verification (feature/network-net1, not merged)
 - Fixed two defects found while exercising `--wan-direct` against a router that does advertise an IGD. `upnpclient` marshals `DT_BOOL` arguments as strings, so `NewEnabled=True` raised `'bool' object has no attribute 'lower'` and the mapping failed silently; the value is now `"1"`. The success log in `LinkManager._start_wan_direct` referenced a non-existent `self.local_ip` and aborted application startup immediately after a successful mapping (which had then been rolled back); it now uses the mapper's local address.
