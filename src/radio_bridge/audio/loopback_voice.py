@@ -1,6 +1,5 @@
 """Temporary two-process PCM smoke test. Loopback ONLY, not the peer protocol."""
 import argparse
-import getpass
 import hmac
 import math
 import secrets
@@ -64,10 +63,13 @@ def listen(sd, output, port):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
         server.bind((HOST, port))
         server.listen(1)
-        server.settimeout(60)
+        server.settimeout(180)
         print("Station 2 listening on localhost only. One-time code:", token, flush=True)
-        print("Start Station 1 in a second CMD within 60 seconds.", flush=True)
-        conn, _ = server.accept()
+        print("Start Station 1 in a second CMD within 180 seconds.", flush=True)
+        try:
+            conn, _ = server.accept()
+        except socket.timeout as exc:
+            raise RuntimeError("No sender connected within three minutes. Restart Station 2.") from exc
         with conn:
             tune_socket(conn)
             received = receive_exact(conn, 32)
@@ -93,6 +95,15 @@ def listen(sd, output, port):
                     played += 1
                 print(f"Station 2: received={last+1}, played={played}, stale={stale}, output_underflow={underflow}", flush=True)
 
+def prompt_code():
+    # Visible entry for this temporary localhost-only code, not a password.
+    for _ in range(3):
+        code = input("Paste Station 2 code (32 hex characters), then Enter: ").strip().lower()
+        if len(code) == 32 and all(c in "0123456789abcdef" for c in code):
+            return code
+        print(f"Invalid code: received {len(code)} characters; copy only the 32-character code.", flush=True)
+    raise ValueError("Three invalid code entries. Restart sender and copy the current receiver code.")
+
 def send(sd, source, device, port, seconds):
     if not 1 <= seconds <= 30:
         raise ValueError("Duration must be 1–30 seconds")
@@ -109,9 +120,7 @@ def send(sd, source, device, port, seconds):
         sd.check_input_settings(device=device, channels=channels, dtype="int16", samplerate=RATE)
         if input("Confirm authorized audio only, all output transmitters disconnected. Type YES: ").strip() != "YES":
             return
-    code = getpass.getpass("Station 2 one-time code: ").strip()
-    if len(code) != 32 or any(c not in "0123456789abcdef" for c in code):
-        raise ValueError("Invalid code format")
+    code = prompt_code()
     with socket.create_connection((HOST, port), timeout=2) as conn:
         tune_socket(conn)
         conn.sendall(code.encode("ascii"))
@@ -154,8 +163,8 @@ def main():
             listen(sd, a.output, a.port)
         else:
             send(sd, a.source, a.input, a.port, a.seconds)
-    except (ValueError, RuntimeError, OSError, ImportError, KeyboardInterrupt) as exc:
-        p.exit(1, "Smoke stopped: " + str(exc) + "\n")
+    except (ValueError, RuntimeError, OSError, ImportError, KeyboardInterrupt, EOFError) as exc:
+        p.exit(1, "Smoke stopped: " + (str(exc) or type(exc).__name__) + "\n")
 
 if __name__ == "__main__":
     main()
