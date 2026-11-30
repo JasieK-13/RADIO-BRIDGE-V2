@@ -1,7 +1,8 @@
 /* 16 kHz AudioContext, 40 ms blocks. No microphone data retained. */
 class RadioPTT extends AudioWorkletProcessor {
  constructor(){super();this.block=new ArrayBuffer(1280);this.view=new DataView(this.block);this.pos=0;}
- process(inputs){
+ process(inputs,outputs){
+   for(const output of outputs)for(const channel of output)channel.fill(0);
    const input=inputs[0]?.[0];
    if(!input)return true;
    for(let i=0;i<input.length;i++){
