@@ -37,3 +37,16 @@ def test_supervisor_rejects_relative_path():
     with ProcessSupervisor() as supervisor:
         with pytest.raises(ValueError):
             supervisor.start(Path('decoder'))
+
+
+def test_diagnostics_endpoint(tmp_path):
+    from fastapi.testclient import TestClient
+    from radio_bridge.web.server import create_app
+    with TestClient(create_app(tmp_path), base_url="http://127.0.0.1") as client:
+        result = client.get("/api/v1/diagnostics")
+        assert result.status_code == 200
+        data = result.json()
+        assert data["mode"] == "simulation"
+        assert data["rf_enabled"] is False
+        assert len(data["tools"]) == 5
+        assert all(set(tool) == {"name", "found", "status"} for tool in data["tools"])
