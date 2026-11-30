@@ -36,3 +36,15 @@ def test_truncated_frame():
         a.shutdown(socket.SHUT_WR)
         with pytest.raises(ValueError):
             receive_exact(b,2)
+
+def test_visible_code_retries(monkeypatch):
+    from radio_bridge.audio.loopback_voice import prompt_code
+    entries=iter(["", "bad", "  " + "AB"*16 + "  "])
+    monkeypatch.setattr("builtins.input",lambda _:next(entries))
+    assert prompt_code()=="ab"*16
+
+def test_code_rejects_three_invalid_entries(monkeypatch):
+    from radio_bridge.audio.loopback_voice import prompt_code
+    monkeypatch.setattr("builtins.input",lambda _:"")
+    with pytest.raises(ValueError,match="Three invalid"):
+        prompt_code()
