@@ -66,3 +66,6 @@ Owner requested phone/iPad station operation, SSTV decoding/uploads and configur
 
 ## 2026-11-30 — Local tests and receiver preparation
 8 Python tests passed in Linux using hash-verified backend/test source. Added read-only executable discovery, direct-child process supervisor and local diagnostics API. No decoder installed/started or hardware accessed. Full browser, installer, Windows and CI verification pending. See [receiver preparation](RECEIVER-PREPARATION.md). No change to approved UI or feature roadmap.
+
+## 2026-11-30 — Normalized receive pipeline
+Added typed synthetic events, initial decoder adapter, mock source and receiver state reducer integrated with gateway storage. Seven isolated Linux tests passed against hash-verified event/mock/reducer modules; full updated repository suite and PC tests pending. No real decoder or PCM/RF yet. See [receive pipeline](RECEIVE-PIPELINE.md). Next: synthetic PCM and bounded audio buffering. All approved features retained.
