@@ -1,5 +1,6 @@
 """Backend-owned simulation state; no physical hardware adapters."""
 from datetime import datetime, timezone
+from math import isfinite
 from threading import RLock
 from uuid import uuid4
 from .paths import data_dir
@@ -60,19 +61,24 @@ class Gateway:
 
     def _map_data(self, db, local_name):
         """Stations and geodesic links computed from stored sample positions."""
+        def station_item(station_id, name, cfg):
+            item = {"id": station_id, "name": name, "latitude": cfg["latitude"],
+                    "longitude": cfg["longitude"], "source": cfg.get("source", "synthetic")}
+            for key in ("accuracy_m", "updated_at"):
+                if cfg.get(key) is not None:
+                    item[key] = cfg[key]
+            return item
+
         stored = self.store.setting(db, "station_positions", None) or {}
         local_id = self.store.setting(db, "station_id", "")
         local = stored.get("local") or dict(LOCAL_POSITION)
-        stations = [{"id": local_id, "name": local_name, "latitude": local["latitude"],
-                     "longitude": local["longitude"], "source": local.get("source", "synthetic")}]
+        stations = [station_item(local_id, local_name, local)]
         links = []
         for station_id in ("DEMO-02", "DEMO-03"):
             entry = stored.get(station_id)
             if not entry:
                 continue
-            stations.append({"id": station_id, "name": entry.get("name", station_id),
-                             "latitude": entry["latitude"], "longitude": entry["longitude"],
-                             "source": entry.get("source", "synthetic")})
+            stations.append(station_item(station_id, entry.get("name", station_id), entry))
             try:
                 links.append({"from": local_id, "to": station_id,
                               "distance_km": round(haversine_km(local["latitude"], local["longitude"],
@@ -102,17 +108,28 @@ class Gateway:
             elif action == "set_station_position":
                 station_id = payload.get("station_id")
                 latitude, longitude = payload.get("latitude"), payload.get("longitude")
+                source = payload.get("source", "manual")
+                accuracy_m = payload.get("accuracy_m")
                 if station_id not in MAP_STATION_IDS:
                     raise InvalidAction("Choose the local station or a demo station.")
+                if source not in ("manual", "device"):
+                    raise InvalidAction("Position source must be manual or device.")
                 try:
                     validate_position(latitude, longitude)
                 except ValueError as exc:
                     raise InvalidAction(str(exc)) from exc
+                if accuracy_m is not None and (isinstance(accuracy_m, bool) or type(accuracy_m) not in (int, float)
+                                               or not isfinite(accuracy_m) or accuracy_m < 0):
+                    raise InvalidAction("Invalid accuracy.")
                 positions = self.store.setting(db, "station_positions", None) or {}
-                positions[station_id] = {"latitude": float(latitude), "longitude": float(longitude),
-                                         "source": "manual", "name": positions.get(station_id, {}).get("name", station_id)}
+                entry = {"latitude": float(latitude), "longitude": float(longitude), "source": source,
+                         "updated_at": timestamp(),
+                         "name": positions.get(station_id, {}).get("name", station_id)}
+                if accuracy_m is not None:
+                    entry["accuracy_m"] = round(float(accuracy_m), 1)
+                positions[station_id] = entry
                 self.store.set_setting(db, "station_positions", positions)
-                self.event(db, "MAP", "Station position updated (synthetic)")
+                self.event(db, "MAP", "Station position updated (%s)" % ("device estimate" if source == "device" else "manual"))
             elif action == "rename":
                 name = payload.get("name")
                 if not isinstance(name, str) or not 1 <= len(name.strip()) <= 32 or not name.strip().isprintable():

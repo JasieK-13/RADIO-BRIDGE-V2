@@ -14,6 +14,7 @@
   let draftStation="local",draftLat="",draftLon="",draftsInit=false;
   const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const fmt=(n,d)=>n==null||!Number.isFinite(n)?"—":Number(n).toFixed(d);
+  const fmtAccuracy=m=>m==null||!Number.isFinite(m)?"unknown accuracy":(m>=1000?"±"+(m/1000).toFixed(1)+" km":"±"+Math.round(m)+" m");
   const stationById=(state,id)=>(state.stations||[]).find(s=>s.id===id);
 
   function linkReadouts(state){
@@ -23,7 +24,14 @@
       ||'<small>No links computed.</small>')+'</div>';
   }
 
-  function formHtml(){
+  function deviceNote(state){
+    const st=stationById(state,state.station&&state.station.id);
+    if(!st||st.source!=="device")return "";
+    return '<small>Device estimate applied · '+fmtAccuracy(st.accuracy_m)+
+      (st.updated_at?" · "+esc(st.updated_at.replace("T"," ").slice(0,19)):"")+'</small>';
+  }
+
+  function formHtml(state){
     return '<form id="map-position-form" class="map-form">'+
       '<label for="map-station">Station</label>'+
       '<select id="map-station" name="station_id">'+
@@ -34,8 +42,9 @@
       '<input id="map-lat" name="latitude" type="number" step="any" min="-90" max="90" value="'+esc(draftLat)+'">'+
       '<label for="map-lon">Longitude (−180…180)</label>'+
       '<input id="map-lon" name="longitude" type="number" step="any" min="-180" max="180" value="'+esc(draftLon)+'">'+
-      '<div class="actions"><button type="submit">Apply position</button></div>'+
-      '<small>Sample data only. Positions are stored locally and never shared or transmitted.</small>'+
+      '<div class="actions"><button type="submit">Apply position</button><button type="button" id="map-use-device">Use device location</button></div>'+
+      deviceNote(state)+
+      '<small>Sample data only. Device location is an estimate of this browser/device position, which may differ from the gateway position. Positions are stored locally and never shared or transmitted.</small>'+
       '</form>';
   }
 
@@ -51,7 +60,7 @@
       '<div class="map-layers">'+LAYER_ITEMS.map(([id,title])=>
         '<label><input type="checkbox" data-map-layer="'+id+'" '+(LAYERS[id]?"checked":"")+'> '+title+'</label>').join("")+'</div>'+
       linkReadouts(state)+
-      '<div class="map-position-edit">'+formHtml()+'</div>'+
+      '<div class="map-position-edit">'+formHtml(state)+'</div>'+
       '<small>Links are geodesic distance/bearing between synthetic positions, not RF coverage or internet routes.</small>';
   }
 
@@ -101,8 +110,11 @@
     const stations=state.stations||[],links=state.links||[],positions=state.positions||[];
     const receiving=state.receiver&&state.receiver.state.indexOf("Receiving")>=0;
     if(LAYERS.stations)stations.forEach(s=>{
+      const tooltip=esc(s.name)+" · "+fmt(s.latitude,4)+", "+fmt(s.longitude,4)+
+        " ("+esc(s.source)+(s.accuracy_m!=null?" · "+fmtAccuracy(s.accuracy_m):"")+
+        (s.updated_at?" · "+esc(s.updated_at.replace("T"," ").slice(0,19)):"")+")";
       stationLayer.addLayer(L.circleMarker([s.latitude,s.longitude],{radius:6,color:"#315b89",weight:2,fillColor:"#8ab9cf",fillOpacity:0.9})
-        .bindTooltip(esc(s.name)+" · "+fmt(s.latitude,4)+", "+fmt(s.longitude,4)+" ("+esc(s.source)+")"));
+        .bindTooltip(tooltip));
     });
     if(LAYERS.links)links.forEach(l=>{
       if(!Array.isArray(l.path)||l.path.length<2)return;
@@ -190,6 +202,30 @@
         {station_id:data.get("station_id"),latitude:lat,longitude:lon});
       draftLat=String(lat);draftLon=String(lon);fitted=false;
     }catch(err){alert(err.message);}
+  });
+
+  document.addEventListener("click",e=>{
+    const btn=e.target&&e.target.closest?e.target.closest("#map-use-device"):null;
+    if(!btn)return;
+    e.preventDefault();
+    if(!navigator.geolocation){alert("This device or browser does not expose a location.");return;}
+    if(!window.RadioProvider)return;
+    btn.disabled=true;
+    navigator.geolocation.getCurrentPosition(async pos=>{
+      try{
+        const latitude=pos.coords.latitude,longitude=pos.coords.longitude;
+        const accuracy=pos.coords.accuracy;
+        draftStation="local";draftLat=String(latitude);draftLon=String(longitude);
+        await window.RadioProvider.dispatch("set_station_position",
+          {station_id:"local",latitude,longitude,source:"device",accuracy_m:accuracy});
+        fitted=false;
+      }catch(err){alert(err.message);}
+      btn.disabled=false;
+    },err=>{
+      btn.disabled=false;
+      const reasons={1:"Location permission was denied.",2:"Position unavailable.",3:"Location request timed out."};
+      alert("Could not get a device location: "+(reasons[err.code]||err.message));
+    },{enableHighAccuracy:false,timeout:10000,maximumAge:60000});
   });
 
   window.RadioMapPreview={render,setLayer};

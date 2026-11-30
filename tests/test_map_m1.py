@@ -64,6 +64,36 @@ def test_position_validation_rejects(tmp_path, payload):
     gateway.stop()
 
 
+def test_device_source_accuracy_and_updated_at(tmp_path):
+    gateway = Gateway(tmp_path)
+    gateway.dispatch("set_station_position", {"station_id": "local", "latitude": 48.1,
+                                              "longitude": 11.5, "source": "device", "accuracy_m": 25.4})
+    snap = gateway.snapshot()
+    station = snap["stations"][0]
+    assert station["source"] == "device"
+    assert station["accuracy_m"] == 25.4
+    assert station["updated_at"]
+    gateway.stop()
+    again = Gateway(tmp_path).snapshot()
+    assert again["stations"][0]["source"] == "device"
+    assert again["stations"][0]["accuracy_m"] == 25.4
+
+
+@pytest.mark.parametrize("payload", [
+    {"station_id": "local", "latitude": 1, "longitude": 1, "source": "robot"},
+    {"station_id": "local", "latitude": 1, "longitude": 1, "accuracy_m": -1},
+    {"station_id": "local", "latitude": 1, "longitude": 1, "accuracy_m": "25"},
+    {"station_id": "local", "latitude": 1, "longitude": 1, "accuracy_m": True},
+    {"station_id": "local", "latitude": 1, "longitude": 1, "accuracy_m": float("inf")},
+])
+def test_device_payload_validation(tmp_path, payload):
+    gateway = Gateway(tmp_path)
+    with pytest.raises(InvalidAction):
+        gateway.dispatch("set_station_position", payload)
+    assert gateway.snapshot()["stations"][0]["source"] == "synthetic"
+    gateway.stop()
+
+
 def test_position_api(tmp_path):
     with TestClient(create_app(tmp_path), base_url="http://127.0.0.1") as client:
         headers = {"x-radio-bridge": "local-ui"}
