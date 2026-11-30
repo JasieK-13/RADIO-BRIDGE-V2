@@ -195,7 +195,7 @@
           window.RadioProvider.dispatch("set_auto_location",
             {enabled:false,interval_minutes:auto.interval_minutes}).catch(()=>{});
         }
-        alert("Location permission denied — automatic probing disabled.");
+        alert("Location permission denied — automatic probing disabled. If no permission prompt appeared, check Chrome site settings (Location → Ask) and Windows location services.");
       }
     },{enableHighAccuracy:false,timeout:10000,maximumAge:60000});
   }
@@ -301,7 +301,9 @@
       btn.disabled=false;
     },err=>{
       btn.disabled=false;
-      const reasons={1:"Location permission was denied.",2:"Position unavailable.",3:"Location request timed out."};
+      const reasons={1:"Location permission was denied. If no permission prompt appeared, check Chrome site settings (Location → Ask) and Windows location services.",
+                    2:"Position unavailable. The device could not determine a location; check that location services are enabled.",
+                    3:"Location request timed out."};
       alert("Could not get a device location: "+(reasons[err.code]||err.message));
     },{enableHighAccuracy:false,timeout:10000,maximumAge:60000});
   });
