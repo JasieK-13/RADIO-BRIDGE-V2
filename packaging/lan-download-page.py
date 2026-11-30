@@ -114,9 +114,13 @@ RADIO_BRIDGE_DATA_DIR=~/rb-data ./radio-bridge-0.1.0-x86_64.AppImage \\
 <li>Our own coturn answers plain bindings but not pystun's older probes, so it shows
 <code>Unknown (binding only)</code> &mdash; not a failure.</li>
 <li><code>--wan-direct</code> is separate: it asks the router for a UPnP mapping of the control port.</li>
+<li>Self-hosted STUN/TURN (coturn) runs on the host PC at <code>84.65.223.123:3478</code> while its UPnP
+mapping is active; point clients at it with <code>--stun-host</code>.</li>
 </ul>
 <p>Public peers are always allowed in these builds, and an inbound peer with no pinned fingerprint is
 adopted on first contact and shown as <b>unverified</b>.</p>
+<p>Protocol <b>v2</b>: a hub advertises the other stations it can reach, and a message addressed to one of
+them is relayed one hop. Protocol v1 clients are refused by a v2 host &mdash; update every device together.</p>
 <p><small>Currently mapped test host: <code>84.65.223.123</code> port <code>8766</code> while the host runs
 <code>--wan-direct</code>. The mapping renews every ~25 min and disappears when the host stops.</small></p>
 
