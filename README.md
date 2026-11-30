@@ -58,3 +58,6 @@ See [Optimised architecture and development gates](docs/OPTIMISED-PLAN.md) for t
 
 ## Budget-first constraint
 Start with existing equipment and free software; no purchases until required. Preserve DMR/FM receive → decoded voice over IP → analogue FM output. See [budget-first plan](docs/LOW-COST-PLAN.md).
+
+## Original bridge technical reference
+The owner supplied V1 README: DSD+ event-file parser with n8n hooks, GPS/TMS, aliases and JSONL. See [V1 technical reference](docs/V1-README-REFERENCE.md). Test existing DSD+ first; live decoded audio is a separate path from metadata. V2 remains a clean rebuild.
