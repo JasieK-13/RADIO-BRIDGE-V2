@@ -199,7 +199,8 @@ class LinkManager:
         mapped = self.wan_direct.status
         if mapped.get("mapped"):
             log.info("WAN direct: UPnP mapped %s:%s -> %s (STUN %s/%s)",
-                     mapped.get("external_ip"), self._port, self.local_ip,
+                     mapped.get("external_ip"), self._port,
+                     self.wan_direct.local_ip,
                      self._stun_status.get("external_ip"),
                      self._stun_status.get("nat_type"))
         else:

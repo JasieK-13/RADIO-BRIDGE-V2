@@ -91,7 +91,7 @@ class WanDirect:
             service.AddPortMapping(
                 NewRemoteHost="", NewExternalPort=self.port, NewProtocol="TCP",
                 NewInternalPort=self.port, NewInternalClient=self.local_ip,
-                NewEnabled=True, NewPortMappingDescription=DESCRIPTION,
+                NewEnabled="1", NewPortMappingDescription=DESCRIPTION,
                 NewLeaseDuration=LEASE_SECONDS)
         except Exception as exc:
             self._service = None
@@ -112,7 +112,7 @@ class WanDirect:
                 self._service.AddPortMapping,
                 NewRemoteHost="", NewExternalPort=self.port, NewProtocol="TCP",
                 NewInternalPort=self.port, NewInternalClient=self.local_ip,
-                NewEnabled=True, NewPortMappingDescription=DESCRIPTION,
+                NewEnabled="1", NewPortMappingDescription=DESCRIPTION,
                 NewLeaseDuration=LEASE_SECONDS)
         except Exception as exc:  # pragma: no cover - router dependent
             log.warning("WAN direct: lease renewal failed: %s", exc)
