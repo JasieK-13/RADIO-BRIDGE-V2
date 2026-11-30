@@ -21,7 +21,9 @@ DESCRIPTION = "Radio Bridge V2 peer control"
 DISABLED_STATUS = {"enabled": False, "mapped": False, "external_ip": None,
                    "port": None, "gateway": None, "error": None}
 STUN_DISABLED = {"enabled": False, "external_ip": None, "external_port": None,
-                 "nat_type": None, "error": None}
+                 "nat_type": None, "server": None, "error": None}
+STUN_DEFAULT_HOST = "stun.l.google.com"
+STUN_DEFAULT_PORT = 19302
 
 
 def _upnp():

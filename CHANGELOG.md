@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-30 — STUN server selection and RFC 5389 fallback (feature/network-net1, not merged)
+- `--stun-host` / `--stun-port` choose the STUN server used by `--wan-direct`; the default remains `stun.l.google.com:19302`. The chosen server is reported in `network.stun.server`.
+- pystun3 (RFC 3489) cannot classify NAT behaviour against coturn, which ignores its change-request probes and drops requests without the RFC 5389 magic cookie. A minimal RFC 5389 binding request now supplies the external IP/port in that case, labelled `Unknown (binding only; server does not answer RFC 3489 tests)`. No new dependency; NAT-type labels still come only from pystun3.
+- Verified against the local coturn instance: pystun reported "Blocked", the fallback returned a mapped endpoint. Note that a LAN client sees the Docker bridge address (`172.17.0.1`) because the published port SNATs the source; an internet client sees its real public endpoint.
+- Tests: **86 passed** locally (Windows 11, Python 3.14.10). New: configured host/port reached pystun, a synthetic RFC 5389 server is parsed correctly, and the fallback replaces a "Blocked" result.
+- Artefacts rebuilt after this change; checksums recorded in the journal entry and on the LAN download page.
+
 ## 2026-11-30 — `--allow-public-peers`: client-side WAN opt-in (feature/network-net1, not merged)
 - The dialing side previously had to pass `--wan-direct`, which also asked its own router for a port mapping and ran a STUN lookup — unnecessary when only dialing out. New `--allow-public-peers` flag permits public peer hosts without mapping or STUN; `--wan-direct` still implies it, so existing command lines behave the same.
 - The refusal message for a public host now names both flags instead of only mentioning a security review, and the Server / Peers hint text matches.

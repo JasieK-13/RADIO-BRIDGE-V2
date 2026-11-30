@@ -80,3 +80,25 @@ the control-plane tests; log a change record before implementing.
 docker stop rb-coturn
 docker rm rb-coturn
 ```
+
+## Using this server from the app
+`--wan-direct --stun-host 84.65.223.123 --stun-port 3478` points the diagnostic
+lookup at this coturn instance instead of Google.
+
+coturn accepts RFC 5389 binding requests but ignores the older RFC 3489
+change-request probes that pystun3 uses to classify NAT behaviour. Against this
+server pystun therefore returns "Blocked" even when nothing is wrong, so the app
+falls back to a plain binding and reports the mapped endpoint with the label
+`Unknown (binding only; server does not answer RFC 3489 tests)`. A NAT-type
+label (Full Cone etc.) still requires a server that answers the RFC 3489 tests,
+such as the default Google STUN server.
+
+Quick check without the app:
+
+```sh
+python3 -c "import socket,os,struct;tid=os.urandom(12);s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.settimeout(3);s.sendto(b'\x00\x01\x00\x00\x21\x12\xa4\x42'+tid,('<host>',3478));print('reply',len(s.recvfrom(2048)[0]),'bytes')"
+```
+
+A 32-40 byte reply means the server answers; no reply means UDP is blocked or
+the port mapping has expired. Remember the STUN/TURN mappings added through
+UPnP carry one-hour leases and are not renewed automatically.

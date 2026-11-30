@@ -48,7 +48,8 @@ from .protocol import (
     validate,
 )
 from .wan import summary as wan_summary
-from .wan_direct import DISABLED_STATUS, RENEW_SECONDS, STUN_DISABLED, WanDirect
+from .wan_direct import (DISABLED_STATUS, RENEW_SECONDS, STUN_DEFAULT_HOST,
+                         STUN_DEFAULT_PORT, STUN_DISABLED, WanDirect)
 
 log = logging.getLogger("radio_bridge.net")
 
@@ -88,13 +89,15 @@ class LinkManager:
         self.wan_direct = None
         self._wan_renew_task = None
         self._stun_status = dict(STUN_DISABLED)
+        self._stun_server = (STUN_DEFAULT_HOST, STUN_DEFAULT_PORT)
         self._status_cache = {"state": "Disabled", "port": None,
                               "local_fingerprint": None, "peers": []}
         self._cache_lock = threading.Lock()
 
     # -- public API ---------------------------------------------------------
 
-    async def start(self, port, bind="127.0.0.1", wan_direct=False):
+    async def start(self, port, bind="127.0.0.1", wan_direct=False,
+                    stun_host=None, stun_port=None):
         """Begin networking. ``port`` <= 0 leaves the manager disabled."""
         self._loop = asyncio.get_running_loop()
         self._reconfig_event = asyncio.Event()
@@ -106,6 +109,8 @@ class LinkManager:
             return
         self._port = int(port)
         self._bind = validate_bind_address(bind)
+        self._stun_server = (stun_host or STUN_DEFAULT_HOST,
+                             int(stun_port or STUN_DEFAULT_PORT))
         self._server = await asyncio.start_server(
             self._on_client, host=self._bind, port=self._port,
             ssl=self._server_ssl_context())
@@ -189,12 +194,13 @@ class LinkManager:
     async def _start_wan_direct(self):
         if self._loopback_bind():
             self._stun_status = {**STUN_DISABLED, "enabled": True,
+                                 "server": "%s:%s" % self._stun_server,
                                  "error": "wan-direct requires a non-loopback bind"}
             log.warning("WAN direct ignored: bind is loopback")
             return
         self.wan_direct = WanDirect(self._port, self._bind)
         await self.wan_direct.start()
-        self._stun_status = await asyncio.to_thread(_stun_lookup)
+        self._stun_status = await asyncio.to_thread(_stun_lookup, *self._stun_server)
         self._wan_renew_task = asyncio.create_task(self._wan_renew_loop())
         mapped = self.wan_direct.status
         if mapped.get("mapped"):
@@ -836,24 +842,79 @@ def _utc_now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _stun_lookup():
+def _stun_lookup(host=None, port=None):
     """Public UDP endpoint/NAT type via the vetted pystun3 client.
 
-    pystun3 returns ``(nat_type, external_ip, external_port)``. Google's STUN
-    server is used because the library's default server often returns no
-    external address. This only runs with explicit ``--wan-direct`` opt-in.
+    pystun3 returns ``(nat_type, external_ip, external_port)``. The default is
+    Google's STUN server because the library's bundled server often returns no
+    external address; ``--stun-host``/``--stun-port`` point it at a
+    self-hosted server instead. This only runs with explicit ``--wan-direct``
+    opt-in.
+
+    pystun3 speaks RFC 3489 (no magic cookie) and needs change-request tests
+    for the NAT-type label. Servers such as coturn ignore those requests, so
+    pystun reports "Blocked" even though the server is fine. In that case a
+    plain RFC 5389 binding is used: the mapped endpoint is still reported, with
+    a "binding only" label instead of a NAT type.
     """
-    result = {**STUN_DISABLED, "enabled": True}
+    host = host or STUN_DEFAULT_HOST
+    port = int(port or STUN_DEFAULT_PORT)
+    result = {**STUN_DISABLED, "enabled": True, "server": "%s:%s" % (host, port)}
     try:
         import stun as pystun
         nat_type, external_ip, external_port = pystun.get_ip_info(
-            stun_host="stun.l.google.com", stun_port=19302, source_port=0)
+            stun_host=host, stun_port=port, source_port=0)
         result.update({"external_ip": external_ip,
                        "external_port": external_port,
                        "nat_type": nat_type})
     except Exception as exc:  # pragma: no cover - network dependent
         result["error"] = str(exc)
+    if not result.get("external_ip"):
+        try:
+            external_ip, external_port = _stun_binding(host, port)
+        except Exception as exc:  # pragma: no cover - network dependent
+            result["error"] = result.get("error") or str(exc)
+        else:
+            result.update({"external_ip": external_ip,
+                           "external_port": external_port,
+                           "nat_type": "Unknown (binding only; server does not "
+                                       "answer RFC 3489 tests)",
+                           "error": None})
     return result
+
+
+def _stun_binding(host, port, timeout=3.0):
+    """Plain RFC 5389 binding request, returning (external_ip, external_port).
+
+    Diagnostic fallback only (CR-20261130-wan-direct-upnp); the NAT-type
+    probing above stays with pystun3. Raises on timeout or a malformed reply.
+    """
+    import os
+    import struct
+
+    transaction = os.urandom(12)
+    request = struct.pack("!HHI", 0x0001, 0, 0x2112A442) + transaction
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(timeout)
+        sock.sendto(request, (host, port))
+        data, _ = sock.recvfrom(2048)
+    if (len(data) < 20 or data[0:2] != b"\x01\x01"
+            or data[4:8] != b"\x21\x12\xa4\x42" or data[8:20] != transaction):
+        raise ValueError("unexpected STUN response")
+    length = min(struct.unpack("!H", data[2:4])[0], len(data) - 20)
+    offset = 20
+    cookie = b"\x21\x12\xa4\x42"
+    while offset + 4 <= 20 + length:
+        attr_type, attr_len = struct.unpack("!HH", data[offset:offset + 4])
+        value = data[offset + 4:offset + 4 + attr_len]
+        if attr_type == 0x0020 and len(value) >= 8 and value[1] == 0x01:
+            mapped_port = struct.unpack("!H", value[2:4])[0] ^ 0x2112
+            address = bytes(b ^ m for b, m in zip(value[4:8], cookie))
+            return socket.inet_ntoa(address), mapped_port
+        if attr_type == 0x0001 and len(value) >= 8 and value[1] == 0x01:
+            return socket.inet_ntoa(value[4:8]), struct.unpack("!H", value[2:4])[0]
+        offset += 4 + attr_len + ((4 - attr_len % 4) % 4)
+    raise ValueError("no mapped address in STUN response")
 
 
 class _DiscoveryProtocol(asyncio.DatagramProtocol):

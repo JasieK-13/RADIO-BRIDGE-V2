@@ -15,7 +15,7 @@ class Action(BaseModel):
     payload: dict = Field(default_factory=dict)
 
 def create_app(directory=None, net_port=0, net_bind="127.0.0.1", wan_direct=False,
-               allow_public_peers=None):
+               allow_public_peers=None, stun_host=None, stun_port=None):
     @asynccontextmanager
     async def lifespan(app):
         gateway = Gateway(directory)
@@ -36,7 +36,8 @@ def create_app(directory=None, net_port=0, net_bind="127.0.0.1", wan_direct=Fals
                 # (CR-20261130-wan-direct-upnp).
                 manager = LinkManager(directory)
                 gateway.attach_network(manager)
-                await manager.start(net_port, bind=net_bind, wan_direct=wan_direct)
+                await manager.start(net_port, bind=net_bind, wan_direct=wan_direct,
+                                    stun_host=stun_host, stun_port=stun_port)
             yield
         finally:
             if manager is not None:

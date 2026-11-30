@@ -401,6 +401,79 @@ def test_allow_public_peers_flag_without_mapping(tmp_path):
         assert "allow-public-peers" in response.json()["detail"]
 
 
+def test_stun_lookup_uses_configured_server(monkeypatch):
+    import types
+    from radio_bridge.net import manager as net_manager
+
+    seen = {}
+
+    def fake_get_ip_info(**kwargs):
+        seen.update(kwargs)
+        return ("Full Cone", "203.0.113.9", 54321)
+
+    module = types.SimpleNamespace(get_ip_info=fake_get_ip_info)
+    monkeypatch.setitem(sys.modules, "stun", module)
+    result = net_manager._stun_lookup("stun.example.net", 3478)
+    assert seen == {"stun_host": "stun.example.net", "stun_port": 3478, "source_port": 0}
+    assert result["external_ip"] == "203.0.113.9"
+    assert result["external_port"] == 54321
+    assert result["nat_type"] == "Full Cone"
+    assert result["server"] == "stun.example.net:3478"
+    # Defaults stay unchanged when nothing is configured.
+    net_manager._stun_lookup()
+    assert seen["stun_host"] == net_manager.STUN_DEFAULT_HOST
+    assert seen["stun_port"] == net_manager.STUN_DEFAULT_PORT
+
+
+def test_stun_binding_fallback_with_rfc5389_server():
+    import struct
+    import threading
+    from radio_bridge.net.manager import _stun_binding
+
+    server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    server.bind(("127.0.0.1", 0))
+    server.settimeout(5)
+    port = server.getsockname()[1]
+
+    def serve():
+        try:
+            data, addr = server.recvfrom(2048)
+        except OSError:
+            return
+        transaction = data[8:20]
+        value = (b"\x00\x01" + struct.pack("!H", 4242 ^ 0x2112)
+                 + bytes(b ^ m for b, m in zip(socket.inet_aton("203.0.113.7"),
+                                               b"\x21\x12\xa4\x42")))
+        attribute = struct.pack("!HH", 0x0020, len(value)) + value
+        response = (struct.pack("!HHI", 0x0101, len(attribute), 0x2112A442)
+                    + transaction + attribute)
+        server.sendto(response, addr)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        assert _stun_binding("127.0.0.1", port) == ("203.0.113.7", 4242)
+    finally:
+        server.close()
+        thread.join(timeout=5)
+
+
+def test_stun_lookup_falls_back_when_pystun_is_refused(monkeypatch):
+    import types
+    from radio_bridge.net import manager as net_manager
+
+    fake = types.SimpleNamespace(get_ip_info=lambda **kwargs: ("Blocked", None, None))
+    monkeypatch.setitem(sys.modules, "stun", fake)
+    monkeypatch.setattr(net_manager, "_stun_binding",
+                        lambda host, port: ("203.0.113.7", 4242))
+    result = net_manager._stun_lookup("192.0.2.10", 3478)
+    assert result["external_ip"] == "203.0.113.7"
+    assert result["external_port"] == 4242
+    assert "binding only" in result["nat_type"]
+    assert result["error"] is None
+    assert result["server"] == "192.0.2.10:3478"
+
+
 def test_challenge_signature_roundtrip_and_tamper(tmp_path):
     pem, fingerprint = load_or_create(tmp_path / "id", "LOCAL-SIG")
     cert = load_certificate(certificate_pem(pem))

@@ -76,3 +76,17 @@ working. The refusal message names both flags. This does not widen the security
 boundary: public binding is still refused, only outbound dialling to an
 explicitly added public host is permitted, and the TLS pinning + challenge-
 response handshake is unchanged.
+
+## Follow-up 2026-11-30: `--stun-host` / `--stun-port` and RFC 5389 fallback
+The lookups were hard-wired to `stun.l.google.com:19302`. `--stun-host` and
+`--stun-port` now select the server per run (default unchanged) and the chosen
+server is reported in the snapshot as `network.stun.server`.
+
+pystun3 speaks RFC 3489 and only produces a NAT-type label when the server
+answers its change-request probes. coturn accepts RFC 5389 requests (magic
+cookie) and silently drops RFC 3489 ones, so pystun reported "Blocked" against
+our own server even though it was healthy. A minimal RFC 5389 binding request
+(no new dependency, diagnostic only) now runs when pystun returns no mapped
+address: the external IP/port is reported with the label `Unknown (binding
+only; server does not answer RFC 3489 tests)`. No NAT-type guessing is added;
+pystun3 remains the only source of a NAT type.
