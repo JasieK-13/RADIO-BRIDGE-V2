@@ -20,3 +20,5 @@ jobs:
       - run: node --check src/radio_bridge/web/static/app.js
       - run: node --check src/radio_bridge/web/static/map.js
       - run: node --check src/radio_bridge/web/static/http-provider.js
+      - run: node --check src/radio_bridge/web/static/voice.js
+      - run: node --check src/radio_bridge/web/static/voice-worklet.js
