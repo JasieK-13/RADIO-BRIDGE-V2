@@ -139,7 +139,9 @@ class LinkManager:
         with self._cache_lock:
             cache = self._status_cache
             return {"state": cache["state"], "port": cache["port"],
+                    "bind": cache.get("bind"),
                     "local_fingerprint": cache["local_fingerprint"],
+                    "wan": cache.get("wan") or wan_summary(),
                     "peers": [dict(p) for p in cache["peers"]]}
 
     # -- temporary test messaging (CR-20261130-peer-text-smoke) --------------

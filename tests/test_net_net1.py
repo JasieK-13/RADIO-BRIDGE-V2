@@ -410,6 +410,8 @@ def test_two_instances_connect_with_authenticated_status(pair):
     snap_a = wait_status(a, lambda s: _connected(s) and _peer(s).get("remote_name") == "BETA",
                          label="A sees BETA")
     wait_status(b, _connected, label="B connected")
+    assert snap_a["network"]["bind"] == "127.0.0.1"
+    assert snap_a["network"]["wan"]["enabled"] is False
     peer_a = _peer(snap_a)
     peer_b = _peer(b.status())
     assert peer_a["remote_id"] == b.status()["station"]["id"]
