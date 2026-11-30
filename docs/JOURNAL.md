@@ -69,3 +69,6 @@ Owner requested phone/iPad station operation, SSTV decoding/uploads and configur
 
 ## 2026-11-30 — Normalized receive pipeline
 Added typed synthetic events, initial decoder adapter, mock source and receiver state reducer integrated with gateway storage. Seven isolated Linux tests passed against hash-verified event/mock/reducer modules; full updated repository suite and PC tests pending. No real decoder or PCM/RF yet. See [receive pipeline](RECEIVE-PIPELINE.md). Next: synthetic PCM and bounded audio buffering. All approved features retained.
+
+## 2026-11-30 — Collaboration onboarding
+Owner intends to invite SilvastaTheProot to collaborate with their own AI. Permission check returned none; available connector cannot send invitations; owner must invite via GitHub settings. Added AGENTS.md, CONTRIBUTING.md and docs/HANDOVER.md to develop. Proposed feature branches, PRs to develop, task claiming and review to prevent conflicts. No access change made, no branch protection configured. No code/runtime tests changed.
