@@ -1,0 +1,43 @@
+# Linux binary build
+
+Self-contained Linux x86_64 binary for LAN trials and demos.
+
+## Environment
+
+- Built on **Ubuntu 22.04** (glibc 2.35) with **Python 3.12** from the
+  deadsnakes PPA, inside a throwaway Docker container.
+- The resulting `dist/radio-bridge` runs on Ubuntu 22.04 / Debian 12 / any
+  distribution with glibc ≥ 2.35. It is not compatible with older glibc.
+- No build artefacts, venvs or secrets are committed; `dist/` is gitignored.
+
+## Build
+
+```sh
+docker run --rm -v "D:/documents/DMR-BRIGE:/src" -w /src ubuntu:22.04 \
+  sh /src/packaging/linux/build-container.sh
+```
+
+`packaging/linux/build.sh` is the same procedure for a native Ubuntu 22.04
+host with Python 3.12 available.
+
+The script installs dependencies, builds with PyInstaller (`--onefile`),
+runs a local smoke test (`--port 8795 --net-port 8796`, status endpoint) and
+leaves the binary at `dist/radio-bridge`.
+
+## Run (LAN trial)
+
+```sh
+chmod +x radio-bridge
+RADIO_BRIDGE_DATA_DIR=~/rb-data ./radio-bridge --port 8765 --net-port 8766 --net-bind 0.0.0.0
+```
+
+See [../../docs/LAN-TRIAL.md](../../docs/LAN-TRIAL.md) for the full two-device
+runbook (firewall, peer setup, expected results, troubleshooting).
+
+## Notes
+
+- Identity keys and TLS certificates are generated at runtime in the data
+  directory; the binary contains no secrets and no station data.
+- RF output remains disabled; this build has no audio media path.
+- Public bind addresses are refused; only loopback and private LAN are
+  accepted (`--net-bind`).
