@@ -161,7 +161,7 @@
 
   function updateLayers(state){
     if(!map)return;
-    container.style.cssText=appearance.labelStyle();
+    for(const rule of appearance.labelStyle().split(";")){const [name,value]=rule.split(":");container.style.setProperty(name,value);}
     stationLayer.clearLayers();linkLayer.clearLayers();ringLayer.clearLayers();gpsLayer.clearLayers();
     const stations=(state.stations||[]).filter(s=>typeof s.latitude==="number"&&typeof s.longitude==="number");
     const links=state.links||[],positions=state.positions||[];
