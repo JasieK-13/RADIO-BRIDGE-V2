@@ -605,6 +605,8 @@ def test_hub_advertises_and_relays_between_stations(tmp_path):
             while time.monotonic() < deadline and len(hub.links) < 2:
                 await asyncio.sleep(0.1)
             assert len(hub.links) == 2, "hub did not accept both stations"
+            assert b._observed and b._observed["ip"] == "127.0.0.1", \
+                "dialer did not learn its observed address"
             deadline = time.monotonic() + 10
             while time.monotonic() < deadline and not any(
                     entry["id"] == "LOCAL-CCCC" for entry in b._via_view()):

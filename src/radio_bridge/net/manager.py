@@ -91,6 +91,7 @@ class LinkManager:
         self._stun_status = dict(STUN_DISABLED)
         self._stun_server = (STUN_DEFAULT_HOST, STUN_DEFAULT_PORT)
         self._via = {}  # peer_id -> stations advertised by that peer
+        self._observed = None  # public address the peer/hub sees for us
         self._status_cache = {"state": "Disabled", "port": None,
                               "local_fingerprint": None, "peers": []}
         self._cache_lock = threading.Lock()
@@ -347,6 +348,7 @@ class LinkManager:
                     "stun": dict(self._stun_status),
                     "discovered": self.discovery.snapshot(),
                     "via": [dict(v) for v in cache.get("via", [])],
+                    "observed": dict(self._observed) if self._observed else None,
                     "peers": [dict(p) for p in cache["peers"]]}
 
     def _relay_message(self, link, destination, message):
@@ -630,6 +632,7 @@ class LinkManager:
                 "type": "HELLO_ACK", "session": link.session,
                 "station_id": self.station_id, "name": self.station_name,
                 "protocol_version": self._protocol_version(), "caps": CAPABILITIES,
+                "observed_ip": str(addr[0])[:64], "observed_port": int(addr[1]),
             })
             if not peer.get("remote_id"):
                 await self._persist_peer(peer["id"], remote_id=hello["station_id"])
@@ -762,6 +765,9 @@ class LinkManager:
             if ack["protocol_version"] != self._protocol_version():
                 raise LinkClosed("version_mismatch",
                                  "peer speaks protocol %s" % ack["protocol_version"])
+            if ack.get("observed_ip"):
+                self._observed = {"ip": ack["observed_ip"],
+                                  "port": ack.get("observed_port")}
             if not pinned:
                 await self._persist_peer(peer_id, fingerprint=fingerprint)
                 peer = self.peers[peer_id]
@@ -833,7 +839,8 @@ class LinkManager:
         peer = self.peers.get(peer_id, {})
         self._set_status(peer_id, "connected", remote_id=link.remote_id,
                          remote_name=link.remote_name,
-                         remote_version=link.remote_version)
+                         remote_version=link.remote_version,
+                         observed=("%s:%s" % link.remote_addr) if link.remote_addr else None)
         self._event("NETWORK", "Peer link established: %s (%s, protocol %s)" % (
             peer.get("name", "?"), link.remote_id, link.remote_version))
         self._advertise()
@@ -877,7 +884,7 @@ class LinkManager:
             await asyncio.sleep(1.0)
 
     def _set_status(self, peer_id, status, detail=None, remote_id=None,
-                    remote_name=None, remote_version=None):
+                    remote_name=None, remote_version=None, observed=None):
         runtime = self.peer_runtime.setdefault(peer_id, {})
         runtime["status"] = status
         runtime["detail"] = detail
@@ -887,6 +894,8 @@ class LinkManager:
             runtime["remote_name"] = remote_name
         if remote_version is not None:
             runtime["remote_version"] = remote_version
+        if observed is not None:
+            runtime["observed"] = observed
         self._refresh()
 
     def _refresh(self):
@@ -911,6 +920,7 @@ class LinkManager:
                 "remote_version": runtime.get("remote_version"),
                 "latency_ms": runtime.get("latency_ms"),
                 "last_seen": runtime.get("last_seen"),
+                "observed": runtime.get("observed"),
             })
         with self._cache_lock:
             self._status_cache = {

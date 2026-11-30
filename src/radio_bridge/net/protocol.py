@@ -128,6 +128,17 @@ def validate(message):
             isinstance(c, str) and 1 <= len(c) <= MAX_CAP_CHARS and c.isprintable() for c in caps
         ):
             return "invalid capabilities"
+    if mtype == "HELLO_ACK":
+        observed_ip = message.get("observed_ip")
+        if observed_ip is not None:
+            if (not isinstance(observed_ip, str) or not 1 <= len(observed_ip) <= 64
+                    or not observed_ip.isprintable()):
+                return "invalid observed address"
+        observed_port = message.get("observed_port")
+        if observed_port is not None:
+            if (isinstance(observed_port, bool) or not isinstance(observed_port, int)
+                    or not 0 <= observed_port <= 65535):
+                return "invalid observed port"
     if mtype == "HELLO":
         cert_pem = message["cert_pem"]
         if not 1 <= len(cert_pem) <= MAX_CERT_PEM_CHARS or "BEGIN CERTIFICATE" not in cert_pem:
