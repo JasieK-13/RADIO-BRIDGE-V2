@@ -8,19 +8,30 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from ..core.state import Gateway, InvalidAction
 from ..decoders.discovery import discover
+from ..net.manager import LinkManager
 
 class Action(BaseModel):
     action: str = Field(max_length=40)
     payload: dict = Field(default_factory=dict)
 
-def create_app(directory=None):
+def create_app(directory=None, net_port=0):
     @asynccontextmanager
     async def lifespan(app):
-        app.state.gateway = Gateway(directory)
+        gateway = Gateway(directory)
+        manager = None
+        app.state.gateway = gateway
         try:
+            if net_port:
+                # NET-0/1 peer control (CR-20261130-network-first): loopback
+                # only, disabled when no --net-port is given.
+                manager = LinkManager(directory)
+                gateway.attach_network(manager)
+                await manager.start(net_port)
             yield
         finally:
-            app.state.gateway.stop()
+            if manager is not None:
+                await manager.stop()
+            gateway.stop()
 
     app = FastAPI(title="Radio Bridge V2", version="0.1.0", lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)

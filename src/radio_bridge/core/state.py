@@ -1,4 +1,5 @@
 """Backend-owned simulation state; no physical hardware adapters."""
+import ipaddress
 from datetime import datetime, timezone
 from math import isfinite
 from threading import RLock
@@ -14,7 +15,13 @@ from ..storage.database import Store
 # "STN-xxxxxx"); nothing is shared or transmitted. Owner removed seeded demo
 # data 2026-11-30 (CR-20261130-user-stations).
 MAX_STATIONS = 50
+MAX_PEERS = 20
 DEFAULT_AUTO_LOCATION = {"enabled": False, "interval_minutes": 5}
+
+# NET-0/1 milestone restriction (CR-20261130-network-first): peers may only
+# target loopback addresses until the WAN security review enables LAN/WAN.
+LOOPBACK_ONLY_MESSAGE = ("LAN/WAN peer hosts are not enabled yet "
+                         "(WAN security review pending); use 127.0.0.1 or localhost.")
 
 def timestamp():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -22,18 +29,55 @@ def timestamp():
 class InvalidAction(ValueError):
     pass
 
+
+def _normalise_peer_payload(payload):
+    """Validate a peer add/update payload; returns (name, host, port, fingerprint)."""
+    name = payload.get("name")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 32 or not name.strip().isprintable():
+        raise InvalidAction("Peer name must be 1–32 printable characters.")
+    host = payload.get("host")
+    if not isinstance(host, str) or not 1 <= len(host) <= 253 or not host.strip():
+        raise InvalidAction("Peer host is required (loopback only in this milestone).")
+    host = host.strip()
+    if host != "localhost":
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            raise InvalidAction(LOOPBACK_ONLY_MESSAGE) from None
+        if not address.is_loopback:
+            raise InvalidAction(LOOPBACK_ONLY_MESSAGE)
+    port = payload.get("port")
+    if isinstance(port, bool) or type(port) is not int or not 1024 <= port <= 65535:
+        raise InvalidAction("Peer port must be a whole number between 1024 and 65535.")
+    fingerprint = payload.get("fingerprint")
+    if fingerprint is not None:
+        if not isinstance(fingerprint, str) or len(fingerprint) != 64:
+            raise InvalidAction("Fingerprint must be 64 hex characters.")
+        try:
+            int(fingerprint, 16)
+        except ValueError:
+            raise InvalidAction("Fingerprint must be 64 hex characters.") from None
+        fingerprint = fingerprint.lower()
+    return name.strip(), host, port, fingerprint
+
+
 class Gateway:
     def __init__(self, directory=None):
         self.store = Store((directory or data_dir()) / "radio_bridge.db")
         self.lock = RLock()
         self.receiver = "Idle"
         self.adapter = MockAdapter()
+        self.network = None  # LinkManager, attached by the web server lifespan
         with self.store.connect() as db:
             if not self.store.setting(db, "station_id", None):
                 self.store.set_setting(db, "station_id", "LOCAL-" + uuid4().hex[:8])
             if not self.store.setting(db, "auto_location", None):
                 self.store.set_setting(db, "auto_location", dict(DEFAULT_AUTO_LOCATION))
             self.event(db, "SYSTEM", "Simulation backend started; RF output disabled")
+
+    def attach_network(self, manager):
+        """Wire the optional NET-0/1 link manager into snapshots and actions."""
+        self.network = manager
 
     def event(self, db, kind, text):
         self.store.add(db, "events", {"kind": kind, "text": text, "time": timestamp()})
@@ -51,11 +95,46 @@ class Gateway:
                                               "autoLocation": self.store.setting(db, "auto_location", dict(DEFAULT_AUTO_LOCATION))},
             "receiver": {"state": self.receiver, "backend": "Mock RTL-SDR"},
             "transmitter": {"state": "Disabled", "enabled": False},
-            "network": {"state": "Offline", "peers": []},
+            "network": self._net_snapshot(db),
             "stations": stations,
             "links": links,
             **{key: self.store.list(db, key) for key in ("events", "messages", "outbox", "positions")}
         }
+
+    def _net_snapshot(self, db):
+        """Live NET-0/1 status when the link manager is attached, otherwise a
+        disabled-config view of the persisted peer list. Operator-controlled
+        fields are overlaid from the store so actions reflect immediately,
+        before the manager's async reconfigure completes."""
+        persisted = {peer.get("id"): peer
+                     for peer in (self.store.setting(db, "net_peers", []) or [])
+                     if isinstance(peer, dict) and peer.get("id")}
+        if self.network is not None:
+            status = self.network.status()
+            for row in status.get("peers", []):
+                config = persisted.get(row.get("id"))
+                if config:
+                    row.update({
+                        "name": config.get("name", row.get("name")),
+                        "host": config.get("host", row.get("host")),
+                        "port": config.get("port", row.get("port")),
+                        "enabled": config.get("enabled", True),
+                        "fingerprint": config.get("fingerprint"),
+                        "verified": config.get("verified", False),
+                    })
+            return status
+        peers = []
+        for peer in persisted.values():
+            enabled = peer.get("enabled", True)
+            peers.append({
+                "id": peer["id"], "name": peer.get("name", "?"), "host": peer.get("host", ""),
+                "port": peer.get("port"), "enabled": enabled, "fingerprint": peer.get("fingerprint"),
+                "verified": peer.get("verified", False), "remote_id": peer.get("remote_id"),
+                "status": "disabled" if not enabled else "offline",
+                "detail": "Peer networking not started (launch with --net-port)",
+                "remote_name": None, "remote_version": None, "latency_ms": None, "last_seen": None,
+            })
+        return {"state": "Disabled", "port": None, "local_fingerprint": None, "peers": peers}
 
     def _map_data(self, db, local_name):
         """Stations and geodesic links computed from user-managed positions.
@@ -187,9 +266,59 @@ class Gateway:
                 self.store.add(db, "outbox", {"to": to, "to_name": positions[to].get("name", to),
                                               "text": body.strip(), "time": timestamp(), "status": "Local draft — not sent"})
                 self.event(db, "MESSAGE", "Test draft saved locally; no delivery")
+            elif action == "add_peer":
+                # NET-0/1: authenticated control peers (CR-20261130-network-first).
+                name, host, port, fingerprint = _normalise_peer_payload(payload)
+                peers = self.store.setting(db, "net_peers", []) or []
+                if len(peers) >= MAX_PEERS:
+                    raise InvalidAction("Peer limit reached (%d)." % MAX_PEERS)
+                if any(p.get("host") == host and p.get("port") == port for p in peers):
+                    raise InvalidAction("A peer with this address and port already exists.")
+                peers.append({"id": "PR-" + uuid4().hex[:6], "name": name, "host": host,
+                              "port": port, "fingerprint": fingerprint,
+                              "verified": fingerprint is not None, "enabled": True,
+                              "remote_id": None})
+                self.store.set_setting(db, "net_peers", peers)
+                self.event(db, "NETWORK", "Peer added: %s (%s:%s)" % (name, host, port))
+            elif action == "remove_peer":
+                peer_id = payload.get("peer_id")
+                peers = self.store.setting(db, "net_peers", []) or []
+                target = next((p for p in peers if p.get("id") == peer_id), None)
+                if target is None:
+                    raise InvalidAction("Unknown peer.")
+                self.store.set_setting(db, "net_peers", [p for p in peers if p.get("id") != peer_id])
+                self.event(db, "NETWORK", "Peer removed: %s" % target.get("name", peer_id))
+            elif action == "set_peer_enabled":
+                peer_id, enabled = payload.get("peer_id"), payload.get("enabled")
+                if type(enabled) is not bool:
+                    raise InvalidAction("Enabled must be true or false.")
+                peers = self.store.setting(db, "net_peers", []) or []
+                changed = False
+                for peer in peers:
+                    if peer.get("id") == peer_id:
+                        peer["enabled"] = enabled
+                        changed = True
+                if not changed:
+                    raise InvalidAction("Unknown peer.")
+                self.store.set_setting(db, "net_peers", peers)
+                self.event(db, "NETWORK", "Peer %s" % ("enabled" if enabled else "disabled"))
+            elif action == "verify_peer":
+                peer_id = payload.get("peer_id")
+                peers = self.store.setting(db, "net_peers", []) or []
+                changed = False
+                for peer in peers:
+                    if peer.get("id") == peer_id and peer.get("fingerprint"):
+                        peer["verified"] = True
+                        changed = True
+                if not changed:
+                    raise InvalidAction("Unknown peer or no pinned fingerprint to verify.")
+                self.store.set_setting(db, "net_peers", peers)
+                self.event(db, "NETWORK", "Peer fingerprint verified by operator")
             else:
                 raise InvalidAction("Unsupported simulation action.")
             db.commit()
+            if self.network is not None:
+                self.network.reconfigure()
             self.receiver = next_rx
             return self._snapshot(db)
 

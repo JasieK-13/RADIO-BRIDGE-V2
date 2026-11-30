@@ -1,0 +1,607 @@
+"""Link manager: TLS listener, peer dialing, heartbeat, reconnect and status.
+
+Runs on the asyncio event loop (started from the FastAPI lifespan). Peer
+configuration lives in the shared SQLite store; ``reconfigure()`` is safe to
+call from the HTTP dispatch thread and wakes the manager via
+``loop.call_soon_threadsafe``.
+
+Milestone scope (CR-20261130-network-first): loopback-only binding, network
+disabled by default, no NAT/UPnP/bootstrap/relay code, no remote PTT.
+"""
+import asyncio
+import logging
+import random
+import secrets
+import socket
+import ssl
+import threading
+import time
+import uuid
+
+from cryptography.hazmat.primitives import serialization
+
+from ..storage.database import Store
+from .identity import (
+    certificate_pem,
+    fingerprint_of_der,
+    load_certificate,
+    load_or_create,
+    sign_payload,
+    verify_payload,
+)
+from .link import (
+    BACKOFF_BASE,
+    BACKOFF_CAP,
+    HANDSHAKE_TIMEOUT,
+    Link,
+    LinkClosed,
+)
+from .protocol import (
+    PROTOCOL_VERSION,
+    ProtocolError,
+    auth_payload,
+    decode_frames,
+    encode,
+    validate,
+)
+
+log = logging.getLogger("radio_bridge.net")
+
+# Capabilities advertised by this milestone's control plane. Honest, minimal.
+CAPABILITIES = ["control_v1"]
+
+# Inbound peer matching: only loopback addresses are acceptable in this
+# milestone, enforced at peer-add time in core/state.py too.
+LOOPBACK_BIND = "127.0.0.1"
+
+
+class LinkManager:
+    def __init__(self, directory):
+        self.directory = directory
+        self.store = Store(directory / "radio_bridge.db")
+        self.station_id = ""
+        self.station_name = ""
+        self.identity = None  # (pem_path, fingerprint_hex)
+        self.peers = {}       # peer_id -> config dict from the settings store
+        self.links = {}       # peer_id -> established Link
+        self.connecting = {}  # peer_id -> dial Task
+        self.next_dial = {}   # peer_id -> monotonic time of next attempt
+        self.backoff = {}     # peer_id -> seconds until next retry
+        self.peer_runtime = {}  # peer_id -> status dict
+        self._loop = None
+        self._reconfig_event = None
+        self._server = None
+        self._tasks = []
+        self._pending = set()
+        self._port = None
+        self._listening = False
+        self._status_cache = {"state": "Disabled", "port": None,
+                              "local_fingerprint": None, "peers": []}
+        self._cache_lock = threading.Lock()
+
+    # -- public API ---------------------------------------------------------
+
+    async def start(self, port):
+        """Begin networking. ``port`` <= 0 leaves the manager disabled."""
+        self._loop = asyncio.get_running_loop()
+        self._reconfig_event = asyncio.Event()
+        self._load_config()
+        if self.identity is None:
+            self.identity = load_or_create(self.directory, self.station_id)
+        if not port:
+            self._refresh()
+            return
+        self._port = int(port)
+        self._server = await asyncio.start_server(
+            self._on_client, host=LOOPBACK_BIND, port=self._port,
+            ssl=self._server_ssl_context())
+        self._listening = True
+        for peer_id in self.peers:
+            self.next_dial.setdefault(peer_id, time.monotonic())
+        self._tasks.append(asyncio.create_task(self._heartbeat_loop()))
+        self._tasks.append(asyncio.create_task(self._dial_loop()))
+        self._tasks.append(asyncio.create_task(self._reconfig_loop()))
+        log.info("Peer networking listening on %s:%s (loopback only, TLS pinned)",
+                 LOOPBACK_BIND, self._port)
+        self._refresh()
+
+    async def stop(self):
+        self._listening = False
+        if self._server is not None:
+            self._server.close()
+            try:
+                await self._server.wait_closed()
+            except Exception:  # pragma: no cover
+                pass
+            self._server = None
+        for task in list(self._tasks) + list(self._pending):
+            task.cancel()
+        for task in list(self._tasks) + list(self._pending):
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):  # pragma: no cover
+                pass
+        self._tasks.clear()
+        self._pending.clear()
+        for link in list(self.links.values()):
+            link.close("shutdown", "network stopped")
+        self.links.clear()
+        self.connecting.clear()
+        self._refresh()
+
+    def reconfigure(self):
+        """Thread-safe poke: reload peer config on the event loop."""
+        if self._loop is not None and self._reconfig_event is not None:
+            self._loop.call_soon_threadsafe(self._reconfig_event.set)
+
+    def status(self):
+        with self._cache_lock:
+            cache = self._status_cache
+            return {"state": cache["state"], "port": cache["port"],
+                    "local_fingerprint": cache["local_fingerprint"],
+                    "peers": [dict(p) for p in cache["peers"]]}
+
+    # -- configuration ------------------------------------------------------
+
+    def _load_config(self):
+        with self.store.connect() as db:
+            self.station_id = self.store.setting(db, "station_id", "")
+            self.station_name = self.store.setting(db, "station_name", "BASE-01")
+            peers = self.store.setting(db, "net_peers", []) or []
+        known = set(self.peers)
+        self.peers = {p["id"]: p for p in peers if isinstance(p, dict) and p.get("id")}
+        for removed in known - set(self.peers):
+            self._drop_link(removed)
+
+    def _drop_link(self, peer_id):
+        link = self.links.pop(peer_id, None)
+        if link is not None:
+            link.close("reconfigured", "peer configuration changed")
+        task = self.connecting.pop(peer_id, None)
+        if task is not None:
+            task.cancel()
+        self.peer_runtime.pop(peer_id, None)
+        self.backoff.pop(peer_id, None)
+        self.next_dial.pop(peer_id, None)
+
+    async def _reconfig_loop(self):
+        while True:
+            await self._reconfig_event.wait()
+            self._reconfig_event.clear()
+            self._load_config()
+            now = time.monotonic()
+            for peer_id, peer in self.peers.items():
+                if not peer.get("enabled", True):
+                    self._drop_link(peer_id)
+                    self._set_status(peer_id, "disabled", detail="disabled by operator")
+                    continue
+                if peer_id not in self.links and peer_id not in self.connecting:
+                    self._set_status(peer_id, "offline", detail="awaiting reconnect")
+                    self.next_dial.setdefault(peer_id, now)
+            self._refresh()
+
+    # -- TLS ------------------------------------------------------------------
+
+    def _server_ssl_context(self):
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        # Client certificates are not used at the TLS layer: stdlib ssl cannot
+        # accept self-signed client certs against an empty trust store, and
+        # TOFU excludes a shared CA. Client identity is proven by the HELLO
+        # challenge-response signature instead (see identity.py).
+        ctx.verify_mode = ssl.CERT_NONE
+        ctx.load_cert_chain(self.identity[0])
+        return ctx
+
+    def _client_ssl_context(self):
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE  # pinned manually after handshake
+        return ctx
+
+    # -- inbound -------------------------------------------------------------
+
+    def _on_client(self, reader, writer):
+        log.debug("Inbound control connection from %s", writer.get_extra_info("peername"))
+        task = asyncio.create_task(self._handle_inbound(reader, writer))
+        self._pending.add(task)
+        task.add_done_callback(self._pending.discard)
+
+    def _refuse(self, writer, session, code, reason):
+        log.info("Peer connection refused: %s (%s)", code, reason)
+        try:
+            message = {"type": "ERROR", "seq": 0, "session": session or "",
+                       "code": code, "reason": reason}
+            writer.write(encode(message))
+        except Exception:  # pragma: no cover
+            pass
+        try:
+            writer.close()
+        except Exception:  # pragma: no cover
+            pass
+
+    async def _read_first(self, reader, expected, allow_error=False):
+        """Read until the expected handshake message; return (message, leftover
+        bytes) so nothing pipelined after the handshake frame is discarded."""
+        buffer = b""
+        while True:
+            chunk = await reader.read(65536)
+            if not chunk:
+                raise LinkClosed("eof", "connection closed during handshake")
+            buffer += chunk
+            messages, buffer = decode_frames(buffer)
+            if not messages:
+                continue
+            message, rest = messages[0], messages[1:]
+            problem = validate(message)
+            if problem:
+                raise LinkClosed("protocol_error", problem)
+            if allow_error and message["type"] == "ERROR":
+                raise LinkClosed(message["code"], message["reason"])
+            if message["type"] != expected:
+                raise LinkClosed("protocol_error",
+                                 "expected %s, got %s" % (expected, message["type"]))
+            return message, b"".join(encode(m) for m in rest) + buffer
+
+    async def _handle_inbound(self, reader, writer):
+        addr = writer.get_extra_info("peername") or ("?", 0)
+        try:
+            hello, leftover = await asyncio.wait_for(
+                self._read_first(reader, "HELLO"), HANDSHAKE_TIMEOUT)
+            try:
+                peer_cert = load_certificate(hello["cert_pem"])
+            except ValueError:
+                self._refuse(writer, hello["session"], "protocol_error", "invalid certificate")
+                return
+            fingerprint = fingerprint_of_der(peer_cert.public_bytes(serialization.Encoding.DER))
+            peer = self._match_peer(fingerprint, addr)
+            if peer is None:
+                self._refuse(writer, hello["session"], "unknown_peer",
+                             "fingerprint not configured")
+                self._event("NETWORK", "Inbound refused (%s): unknown fingerprint" % (addr[0],))
+                return
+            if not peer.get("enabled", True):
+                self._refuse(writer, hello["session"], "peer_disabled", "peer is disabled")
+                self._set_status(peer["id"], "disabled", detail="refused: peer disabled")
+                return
+            if hello["protocol_version"] != self._protocol_version():
+                self._refuse(writer, hello["session"], "version_mismatch",
+                              "protocol %s vs %s" % (hello["protocol_version"],
+                                                     self._protocol_version()))
+                self._set_status(peer["id"], "refused",
+                                 detail="version_mismatch: protocol %s vs %s" % (
+                                     hello["protocol_version"], self._protocol_version()))
+                return
+            if peer.get("remote_id") and peer["remote_id"] != hello["station_id"]:
+                self._refuse(writer, hello["session"], "identity_changed",
+                             "remote station identity changed")
+                self._set_status(peer["id"], "refused",
+                                 detail="identity_changed: remote station identity changed")
+                return
+            # Client identity proof: signature over a fresh server nonce,
+            # bound to this session, station id and our pinned fingerprint.
+            nonce = secrets.token_hex(32)
+            writer.write(encode({"type": "CHALLENGE", "seq": 0,
+                                 "session": hello["session"], "nonce": nonce}))
+            await writer.drain()
+            auth, leftover_auth = await asyncio.wait_for(
+                self._read_first(reader, "AUTH"), HANDSHAKE_TIMEOUT)
+            if auth["session"] != hello["session"]:
+                self._refuse(writer, hello["session"], "protocol_error",
+                             "session mismatch in AUTH")
+                return
+            payload = auth_payload(hello["session"], nonce, hello["station_id"],
+                                   self.identity[1])
+            if not verify_payload(peer_cert, payload, auth["signature"]):
+                self._refuse(writer, hello["session"], "auth_failed",
+                             "challenge signature verification failed")
+                self._event("NETWORK", "Inbound refused (%s): authentication failed" % (addr[0],))
+                return
+            # TOFU pinning happens only after the signature proved key possession.
+            if not peer.get("fingerprint"):
+                await self._persist_peer(peer["id"], fingerprint=fingerprint)
+                peer = self.peers[peer["id"]]
+            link = Link(self, peer["id"], reader, writer, inbound=True, remote_addr=addr,
+                        remote_fingerprint=fingerprint, remote_id=hello["station_id"],
+                        remote_name=hello["name"], remote_version=hello["protocol_version"],
+                        remote_caps=hello["caps"])
+            link.session = hello["session"]
+            link.sent_seq = 1  # CHALLENGE was seq 0
+            link.last_rx_seq = auth["seq"]
+            link.last_rx = time.monotonic()
+            link.pending_buffer = leftover + leftover_auth
+            await link.write_now({
+                "type": "HELLO_ACK", "session": link.session,
+                "station_id": self.station_id, "name": self.station_name,
+                "protocol_version": self._protocol_version(), "caps": CAPABILITIES,
+            })
+            if not peer.get("remote_id"):
+                await self._persist_peer(peer["id"], remote_id=hello["station_id"])
+            if self._register_link(peer["id"], link):
+                await link.run()
+        except LinkClosed as exc:
+            self._refuse(writer, None, exc.code, exc.reason)
+        except (ProtocolError, ValueError) as exc:
+            self._refuse(writer, None, "protocol_error", str(exc))
+        except asyncio.TimeoutError:
+            self._refuse(writer, None, "protocol_error", "handshake timeout")
+        except (ssl.SSLError, OSError, ConnectionError) as exc:
+            # TLS handshake failure or abrupt close: not an application error.
+            log.info("Inbound connection from %s failed at transport level: %r", addr, exc)
+        except Exception:  # pragma: no cover - defensive
+            log.exception("Unexpected inbound error from %s", addr)
+        finally:
+            try:
+                writer.close()
+            except Exception:  # pragma: no cover
+                pass
+
+    def _protocol_version(self):
+        return PROTOCOL_VERSION
+
+    def _match_peer(self, fingerprint, addr):
+        """Match an inbound connection to a configured peer by pinned
+        fingerprint, or by TOFU when exactly one loopback peer is unpinned."""
+        for peer in self.peers.values():
+            if peer.get("fingerprint") == fingerprint:
+                return peer
+        candidates = [p for p in self.peers.values()
+                      if not p.get("fingerprint") and p.get("enabled", True)
+                      and self._addr_matches(p, addr)]
+        if len(candidates) == 1:
+            return candidates[0]
+        return None
+
+    def _addr_matches(self, peer, addr):
+        try:
+            resolved = socket.getaddrinfo(peer.get("host", ""), None, type=socket.SOCK_STREAM)
+        except OSError:
+            return False
+        return any(info[4][0] == addr[0] for info in resolved)
+
+    # -- outbound ------------------------------------------------------------
+
+    async def _dial_loop(self):
+        while True:
+            now = time.monotonic()
+            for peer_id, peer in list(self.peers.items()):
+                if not peer.get("enabled", True):
+                    continue
+                if peer_id in self.links or peer_id in self.connecting:
+                    continue
+                if now < self.next_dial.get(peer_id, 0):
+                    continue
+                self.connecting[peer_id] = asyncio.create_task(self._dial(peer))
+                self._set_status(peer_id, "connecting")
+            await asyncio.sleep(0.5)
+
+    async def _dial(self, peer):
+        peer_id = peer["id"]
+        try:
+            host, port = peer["host"], int(peer["port"])
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(host, port, ssl=self._client_ssl_context()),
+                HANDSHAKE_TIMEOUT)
+            sslobj = writer.get_extra_info("ssl_object")
+            cert_der = sslobj.getpeercert(binary_form=True) if sslobj else None
+            if not cert_der:
+                raise LinkClosed("protocol_error", "peer certificate missing")
+            fingerprint = fingerprint_of_der(cert_der)
+            pinned = peer.get("fingerprint")
+            if pinned and pinned != fingerprint:
+                raise LinkClosed("fingerprint_mismatch",
+                                 "certificate does not match the configured pin")
+            session = uuid.uuid4().hex
+            writer.write(encode({"type": "HELLO", "seq": 0, "session": session,
+                                 "station_id": self.station_id, "name": self.station_name,
+                                 "protocol_version": self._protocol_version(),
+                                 "caps": CAPABILITIES,
+                                 "cert_pem": certificate_pem(self.identity[0])}))
+            await writer.drain()
+            challenge, leftover = await asyncio.wait_for(
+                self._read_first(reader, "CHALLENGE", allow_error=True), HANDSHAKE_TIMEOUT)
+            if challenge["session"] != session:
+                raise LinkClosed("protocol_error", "session mismatch in CHALLENGE")
+            signature = sign_payload(self.identity[0], auth_payload(
+                session, challenge["nonce"], self.station_id, fingerprint))
+            writer.write(encode({"type": "AUTH", "seq": 1, "session": session,
+                                 "signature": signature}))
+            await writer.drain()
+            ack, leftover_ack = await asyncio.wait_for(
+                self._read_first(reader, "HELLO_ACK", allow_error=True), HANDSHAKE_TIMEOUT)
+            if ack["session"] != session:
+                raise LinkClosed("protocol_error", "session mismatch in HELLO_ACK")
+            if ack["protocol_version"] != self._protocol_version():
+                raise LinkClosed("version_mismatch",
+                                 "peer speaks protocol %s" % ack["protocol_version"])
+            if not pinned:
+                await self._persist_peer(peer_id, fingerprint=fingerprint)
+                peer = self.peers[peer_id]
+            if peer.get("remote_id") and peer["remote_id"] != ack["station_id"]:
+                raise LinkClosed("identity_changed", "remote station identity changed")
+            if not peer.get("remote_id"):
+                await self._persist_peer(peer_id, remote_id=ack["station_id"])
+            link = Link(self, peer_id, reader, writer, inbound=False,
+                        remote_addr=writer.get_extra_info("peername") or ("?", 0),
+                        remote_fingerprint=fingerprint, remote_id=ack["station_id"],
+                        remote_name=ack["name"], remote_version=ack["protocol_version"],
+                        remote_caps=ack["caps"])
+            link.session = session
+            link.sent_seq = 2  # HELLO and AUTH consumed seq 0 and 1
+            link.last_rx_seq = ack["seq"]
+            link.last_rx = time.monotonic()
+            link.pending_buffer = leftover + leftover_ack
+            if self._register_link(peer_id, link):
+                await link.run()
+        except LinkClosed as exc:
+            self._dial_failed(peer, exc.code, exc.reason)
+        except asyncio.TimeoutError:
+            self._dial_failed(peer, "timeout", "connect or handshake timeout")
+        except (ssl.SSLError, OSError, ConnectionError) as exc:
+            self._dial_failed(peer, "unreachable", str(exc))
+        finally:
+            self.connecting.pop(peer_id, None)
+
+    def _dial_failed(self, peer, code, reason):
+        """Record a failed dial. Deterministic failures do not auto-retry."""
+        terminal = code in ("fingerprint_mismatch", "version_mismatch",
+                            "identity_changed", "unknown_peer", "peer_disabled",
+                            "auth_failed")
+        self._set_status(peer["id"], "refused" if terminal else "offline",
+                         detail="%s: %s" % (code, reason))
+        self._event("NETWORK", "Peer %s unreachable (%s): %s" % (peer["name"], code, reason))
+        if not terminal and peer.get("enabled", True):
+            self._schedule_dial(peer["id"])
+
+    def _schedule_dial(self, peer_id):
+        current = self.backoff.get(peer_id, BACKOFF_BASE)
+        self.backoff[peer_id] = min(BACKOFF_CAP, current * 2)
+        jitter = random.uniform(0.0, BACKOFF_BASE)
+        self.next_dial[peer_id] = time.monotonic() + self.backoff[peer_id] + jitter
+
+    # -- registration and dedup ----------------------------------------------
+
+    def _register_link(self, peer_id, link):
+        existing = self.links.get(peer_id)
+        if existing is not None:
+            if existing.remote_id != link.remote_id:
+                link.close("identity_changed", "different remote identity on new link")
+                return None
+            # Deterministic tie-break for simultaneous dials: keep the link
+            # initiated by the lexicographically smaller station id (both
+            # sides apply the same rule).
+            def initiator(lnk):
+                return lnk.remote_id if lnk.inbound else self.station_id
+            lo = min(self.station_id, existing.remote_id)
+            keep_new = initiator(link) == lo and initiator(existing) != lo
+            if keep_new:
+                existing.close("replaced", "duplicate link replaced")
+                self.links.pop(peer_id, None)
+            else:
+                link.close("duplicate_link", "duplicate link")
+                return None
+        self.links[peer_id] = link
+        self.backoff[peer_id] = BACKOFF_BASE
+        peer = self.peers.get(peer_id, {})
+        self._set_status(peer_id, "connected", remote_id=link.remote_id,
+                         remote_name=link.remote_name,
+                         remote_version=link.remote_version)
+        self._event("NETWORK", "Peer link established: %s (%s, protocol %s)" % (
+            peer.get("name", "?"), link.remote_id, link.remote_version))
+        return link
+
+    def on_link_closed(self, link):
+        """Called from the link's receive loop when it terminates."""
+        if self.links.get(link.peer_id) is not link:
+            return  # replaced or already dropped
+        self.links.pop(link.peer_id, None)
+        peer = self.peers.get(link.peer_id)
+        if not peer or not peer.get("enabled", True):
+            self._set_status(link.peer_id, "disabled")
+            return
+        self._set_status(link.peer_id, "offline",
+                         detail=(link.close_reason or "disconnected"))
+        self._event("NETWORK", "Peer link lost: %s (%s)" % (
+            peer.get("name", "?"), link.close_reason or "disconnected"))
+        self._schedule_dial(link.peer_id)
+
+    # -- loops and status ------------------------------------------------------
+
+    async def _heartbeat_loop(self):
+        while True:
+            now = time.monotonic()
+            for peer_id, link in list(self.links.items()):
+                if link.is_stale(now):
+                    link.close("heartbeat_timeout",
+                               "no traffic for %.0fs" % (now - link.last_rx))
+                    self.on_link_closed(link)
+                    continue
+                link.maybe_ping(now)
+                runtime = self.peer_runtime.get(peer_id, {})
+                runtime["latency_ms"] = link.latency_ms
+                runtime["last_seen"] = max(0.0, round(now - link.last_rx, 1))
+            self._refresh()
+            await asyncio.sleep(1.0)
+
+    def _set_status(self, peer_id, status, detail=None, remote_id=None,
+                    remote_name=None, remote_version=None):
+        runtime = self.peer_runtime.setdefault(peer_id, {})
+        runtime["status"] = status
+        runtime["detail"] = detail
+        if remote_id is not None:
+            runtime["remote_id"] = remote_id
+        if remote_name is not None:
+            runtime["remote_name"] = remote_name
+        if remote_version is not None:
+            runtime["remote_version"] = remote_version
+        self._refresh()
+
+    def _refresh(self):
+        peers = []
+        for peer in self.peers.values():
+            runtime = self.peer_runtime.get(peer["id"], {})
+            enabled = peer.get("enabled", True)
+            peers.append({
+                "id": peer["id"],
+                "name": peer.get("name", "?"),
+                "host": peer.get("host", ""),
+                "port": peer.get("port"),
+                "enabled": enabled,
+                "fingerprint": peer.get("fingerprint"),
+                "verified": peer.get("verified", False),
+                "remote_id": peer.get("remote_id") or runtime.get("remote_id"),
+                "status": runtime.get("status",
+                                      "disabled" if not enabled else "offline"),
+                "detail": runtime.get("detail"),
+                "remote_name": runtime.get("remote_name"),
+                "remote_version": runtime.get("remote_version"),
+                "latency_ms": runtime.get("latency_ms"),
+                "last_seen": runtime.get("last_seen"),
+            })
+        with self._cache_lock:
+            self._status_cache = {
+                "state": "Listening" if self._listening else "Disabled",
+                "port": self._port if self._listening else None,
+                "local_fingerprint": self.identity[1] if self.identity else None,
+                "peers": peers,
+            }
+
+    # -- persistence and events ------------------------------------------------
+
+    async def _persist_peer(self, peer_id, **updates):
+        """Apply TOFU learnings (fingerprint/remote id) to the peer config."""
+        def apply():
+            with self.store.connect() as db:
+                peers = self.store.setting(db, "net_peers", []) or []
+                for peer in peers:
+                    if peer.get("id") == peer_id:
+                        if "fingerprint" in updates and not peer.get("fingerprint"):
+                            peer["fingerprint"] = updates["fingerprint"]
+                            peer["verified"] = False  # TOFU: operator confirms
+                        if "remote_id" in updates and not peer.get("remote_id"):
+                            peer["remote_id"] = updates["remote_id"]
+                self.store.set_setting(db, "net_peers", peers)
+        await asyncio.to_thread(apply)
+        # Keep the in-memory config in step with the persisted TOFU values.
+        peer = self.peers.get(peer_id)
+        if peer is not None:
+            if updates.get("fingerprint") and not peer.get("fingerprint"):
+                peer["fingerprint"] = updates["fingerprint"]
+                peer["verified"] = False
+            if updates.get("remote_id") and not peer.get("remote_id"):
+                peer["remote_id"] = updates["remote_id"]
+        self._refresh()
+
+    def _event(self, kind, text):
+        try:
+            with self.store.connect() as db:
+                self.store.add(db, "events", {"kind": kind, "text": text,
+                                              "time": _utc_now()})
+        except Exception:  # pragma: no cover - logging must never crash links
+            log.exception("Could not write NETWORK event")
+
+
+def _utc_now():
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")

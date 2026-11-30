@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-30 — NET-0/1 early local control connectivity (feature/network-net1, not merged)
+- New `net/` package behind CR-20261130-network-first: per-instance runtime TLS identity (`cryptography` 50.0.2, owner-approved 2026-11-30), loopback-only listener disabled unless `--net-port` is given, fingerprint pinning with TOFU, SSH-style challenge-response client authentication (RSA-PSS over a fresh server nonce), bounded JSON protocol (4-byte big-endian framing, 64 KiB maximum, schema validation, sequence dedup, 40 messages/10 s inbound rate limit, 64-message drop-oldest queue), 5 s heartbeat with OFFLINE after 3 missed intervals, and exponential reconnect (2 s → 60 s, jittered).
+- Peer management actions (`add_peer`/`remove_peer`/`set_peer_enabled`/`verify_peer`) persisted in SQLite with loopback-only host validation; live peer status (connected/connecting/offline/refused, latency, last seen, remote station id) in the snapshot, the Station network panel, Settings → Network peers, and a NETWORK event filter. RF remains disabled; no media, NAT, discovery, relay or remote commands.
+- Locally: 73 tests passed (59 existing + 14 new — protocol bounds, pinning/signature tamper, peer validation, two-process connect/reconnect, version/fingerprint refusal, garbage and oversized input). Windows/Python 3.14.10; `node --check` not run locally (Node unavailable; CI covers all four JS files).
+
 ## 0.1.0 — in development
 - Approved classic map-first UI, simulation provider and persistent backend provider.
 - Python FastAPI loopback API, SQLite simulation storage, safe simulated receiver state, Windows/Linux launchers, test suite and CI workflow.

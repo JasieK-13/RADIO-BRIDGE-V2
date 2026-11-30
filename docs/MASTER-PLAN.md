@@ -32,6 +32,7 @@ Unchecked = pending, in progress, branch-only or verification outstanding. A che
 
 ## V0.4 — Internet communication (P0; #3)
 - [ ] N00 Early NET-0/1 local control connectivity proof (CR-20261130-network-first): two isolated instances, authenticated peer identity/capabilities, heartbeat, reconnect and bounded protocol tests; may run in parallel with A01/R01. No WAN or physical TX. N01/N02/G04 still required.
+  - Branch note (2026-11-30): implementation on `feature/network-net1`, unmerged; 14 new tests + 59 regression passed locally (Windows/Python 3.14.10). Acceptance, CI cross-platform results and owner review pending. N00 remains unchecked.
 - [ ] N01 Two simulated nodes, stable station identities and capabilities; authenticated peer transport and explicit routing. Private overlay candidate Tailscale; GStreamer RTP/Opus candidate for voice, reliable separate metadata/control. Prove choice before committing.
 - [ ] N02 Half-duplex arbitration, no feedback loops, queue/expiry/deduplication, heartbeat, offline status, reconnect; no automatic PTT resumption. Measure latency and packet loss.
 - [ ] G04 Bidirectional audio between two computers/virtual nodes, no physical TX, outage/failure tests.
