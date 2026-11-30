@@ -324,6 +324,13 @@ def test_peer_actions_and_validation(tmp_path):
                                         "port": 19009})["network"]["peers"][-1]
     assert lan["host"] == "192.168.1.50"
     gateway.dispatch("remove_peer", {"peer_id": lan["id"]})
+    pinned = gateway.dispatch("add_peer", {"name": "Pinned", "host": "127.0.0.1",
+                                           "port": 19010,
+                                           "fingerprint": "ab" * 32})["network"]["peers"][-1]
+    assert pinned["verified"] is False  # verification requires verify_peer
+    gateway.dispatch("verify_peer", {"peer_id": pinned["id"]})
+    assert gateway.snapshot()["network"]["peers"][-1]["verified"] is True
+    gateway.dispatch("remove_peer", {"peer_id": pinned["id"]})
     with pytest.raises(InvalidAction):
         gateway.dispatch("add_peer", {"name": "Low", "host": "127.0.0.1", "port": 80})
     with pytest.raises(InvalidAction):

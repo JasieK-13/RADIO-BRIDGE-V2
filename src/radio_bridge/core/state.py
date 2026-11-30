@@ -298,7 +298,7 @@ class Gateway:
                     raise InvalidAction("A peer with this address and port already exists.")
                 peers.append({"id": "PR-" + uuid4().hex[:6], "name": name, "host": host,
                               "port": port, "fingerprint": fingerprint,
-                              "verified": fingerprint is not None, "enabled": True,
+                              "verified": False, "enabled": True,
                               "remote_id": None})
                 self.store.set_setting(db, "net_peers", peers)
                 self.event(db, "NETWORK", "Peer added: %s (%s:%s)" % (name, host, port))
