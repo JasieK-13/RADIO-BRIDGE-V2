@@ -3,7 +3,7 @@
 Date: 2026-11-30. Owner approved modular clean rebuild, browser UI initially, Windows/Linux portability, decoder selected by compatibility tests, core communication before feature expansion, £0 initial spending. While away from the PC, owner wants to review and refine the interface.
 
 ## Design direction
-- Responsive dark control centre: desktop sidebar, mobile-friendly navigation; always visible station, simulation and TX safety status.
+- Responsive classic utility: horizontal tabs, light grey workspace, compact controls; always visible simulation and TX safety status.
 - Overview: receiver/transmitter/network states, recent activity, quick simulation controls.
 - Radio: hardware/decoder status and eventual configuration.
 - Network: peer health and future voice routing.
@@ -24,3 +24,6 @@ Check layout on narrow phone and desktop; verify labels and navigation; simulate
 2. Core configuration/state/logging, launcher and tests when PC available.
 3. Decoder compatibility test (DSD-neo primary candidate; alternatives if necessary), audio, network, RF TX after authorization.
 4. Data and services, mapping, deployment. Keep main stable until reviewed.
+
+## 2026-11-30 — Classic utility visual direction
+Owner prefers a classic Windows-inspired utility, not a futuristic AI dashboard or excessively retro Windows 95 clone. Use a light grey workspace, restrained blue title strip, Tahoma/Segoe UI/Arial typography, square group boxes, lightly beveled buttons, compact horizontal tabs, white event tables, small status LEDs and a conventional status bar. No oversized KPI cards, gradients except subtle native-style button shading, decorative graphics or unnecessary animation. Desktop-first density with mobile-friendly tab scrolling and larger touch targets. Keep CSS/view separate from provider/API; no changes to the radio architecture. The simulation remains RF-disabled. Visual review and browser testing pending.
