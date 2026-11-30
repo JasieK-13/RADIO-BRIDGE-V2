@@ -241,31 +241,40 @@ def test_discovery_announcement_bounds_and_expiry():
     assert book.snapshot() == []
 
 
-def test_lan_discovery_shows_announcements_and_ignores_self(tmp_path):
+def test_lan_discovery_auto_adds_and_ignores_self(tmp_path):
     a = Instance(tmp_path / "a", _free_port(), _free_port())
     try:
         a.start()
         snap = a.status()
         station_id = snap["station"]["id"]
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        try:
-            sock.sendto(discovery.announce("LOCAL-LAN-1", "LINUX-TEST", 8766, "cd" * 32,
-                                           protocol.PROTOCOL_VERSION),
-                        ("127.0.0.1", discovery.DISCOVERY_PORT))
-        finally:
-            sock.close()
-        found = wait_status(a, lambda s: any(d["station_id"] == "LOCAL-LAN-1"
-                                             for d in s["network"]["discovered"]),
-                            label="discovered announcement")
-        assert found["network"]["discovered"][0]["host"] == "127.0.0.1"
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        try:
-            sock.sendto(discovery.announce(station_id, snap["station"]["name"], a.net_port,
-                                           "ef" * 32, protocol.PROTOCOL_VERSION),
-                        ("127.0.0.1", discovery.DISCOVERY_PORT))
-        finally:
-            sock.close()
+
+        def send(payload):
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                sock.sendto(payload, ("127.0.0.1", a.discovery_port))
+            finally:
+                sock.close()
+
+        send(discovery.announce("LOCAL-LAN-1", "LINUX-TEST", 9555, "cd" * 32,
+                                protocol.PROTOCOL_VERSION))
+        auto = wait_status(a, lambda s: any(p.get("name") == "LINUX-TEST"
+                                            for p in s["network"]["peers"]),
+                           label="auto-added discovered peer")
+        peer = next(p for p in auto["network"]["peers"] if p["name"] == "LINUX-TEST")
+        assert peer["host"] == "127.0.0.1" and int(peer["port"]) == 9555
+        assert peer["fingerprint"] == "cd" * 32 and peer["verified"] is False
+        # Duplicate announcements must not create duplicate peers.
+        send(discovery.announce("LOCAL-LAN-1", "LINUX-TEST", 9555, "cd" * 32,
+                                protocol.PROTOCOL_VERSION))
+        time.sleep(1.2)
+        assert sum(1 for p in a.status()["network"]["peers"]
+                   if p["name"] == "LINUX-TEST") == 1
+        # Own announcement is ignored entirely.
+        send(discovery.announce(station_id, snap["station"]["name"], a.net_port,
+                                "ef" * 32, protocol.PROTOCOL_VERSION))
         time.sleep(1.5)
+        assert not any(p.get("remote_id") == station_id
+                       for p in a.status()["network"]["peers"])
         assert not any(d["station_id"] == station_id
                        for d in a.status()["network"]["discovered"])
     finally:
@@ -356,22 +365,31 @@ def _free_port():
         return sock.getsockname()[1]
 
 
+def _free_udp_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
 def _peer(snapshot):
     return snapshot["network"]["peers"][0] if snapshot["network"]["peers"] else {}
 
 
 class Instance:
-    def __init__(self, data_dir, ui_port, net_port, protocol_version=None):
+    def __init__(self, data_dir, ui_port, net_port, protocol_version=None,
+                 discovery_port=None):
         self.data_dir = Path(data_dir)
         self.ui_port = ui_port
         self.net_port = net_port
         self.protocol_version = protocol_version
+        self.discovery_port = discovery_port or _free_udp_port()
         self.proc = None
         self.base = "http://127.0.0.1:%d" % ui_port
 
     def start(self):
         env = dict(os.environ)
         env["RADIO_BRIDGE_DATA_DIR"] = str(self.data_dir)
+        env["RADIO_BRIDGE_DISCOVERY_PORT"] = str(self.discovery_port)
         env["PYTHONUNBUFFERED"] = "1"
         env["PYTHONPATH"] = str(ROOT / "src") + (
             os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")

@@ -12,8 +12,23 @@ export TZ=UTC
 
 echo "[1/5] Installing build tooling (Python 3.12 via deadsnakes)…"
 apt-get update
-apt-get install -y software-properties-common curl
-add-apt-repository -y ppa:deadsnakes/ppa
+apt-get install -y software-properties-common curl gnupg ca-certificates
+# Fetch the deadsnakes signing key directly from a keyserver: the Launchpad
+# API used by add-apt-repository intermittently returns HTTP 500.
+for attempt in 1 2 3; do
+  if curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF23C5A6CF475977595C89F51BA6932366A755776" \
+       -o /tmp/deadsnakes.asc && grep -q "BEGIN PGP PUBLIC KEY BLOCK" /tmp/deadsnakes.asc; then
+    break
+  fi
+  echo "keyserver attempt ${attempt} failed; retrying…"
+  sleep 5
+done
+grep -q "BEGIN PGP PUBLIC KEY BLOCK" /tmp/deadsnakes.asc
+install -d -m 0755 /etc/apt/keyrings
+cp /tmp/deadsnakes.asc /etc/apt/keyrings/deadsnakes.asc
+echo "deb [signed-by=/etc/apt/keyrings/deadsnakes.asc] https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu jammy main" \
+  > /etc/apt/sources.list.d/deadsnakes.list
+apt-get update
 apt-get install -y python3.12 python3.12-venv python3.12-dev binutils
 
 echo "[2/5] Creating venv and installing Python dependencies…"

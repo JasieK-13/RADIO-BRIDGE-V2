@@ -10,9 +10,10 @@ This module is pure logic (encode/parse/expiry); the UDP transport lives in
 LinkManager so discovery exists only while networking is enabled.
 """
 import json
+import os
 import time
 
-DISCOVERY_PORT = 8767
+DISCOVERY_PORT = int(os.environ.get("RADIO_BRIDGE_DISCOVERY_PORT", "8767"))
 ANNOUNCE_INTERVAL = 5.0
 PEER_TTL = 20.0
 MAX_PACKET_BYTES = 1200

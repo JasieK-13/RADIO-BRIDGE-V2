@@ -55,6 +55,9 @@ log = logging.getLogger("radio_bridge.net")
 # peer_text is the temporary smoke facility (CR-20261130-peer-text-smoke).
 CAPABILITIES = ["control_v1", "peer_text"]
 
+# Auto-add cap for LAN discovery (CR-20261130-lan-autoadd); mirrors state.MAX_PEERS.
+MAX_PEERS = 20
+
 
 class LinkManager:
     def __init__(self, directory):
@@ -80,6 +83,7 @@ class LinkManager:
         self.discovery = discovery.DiscoveryBook()
         self._discovery_transport = None
         self._announce_task = None
+        self._auto_added = set()
         self._status_cache = {"state": "Disabled", "port": None,
                               "local_fingerprint": None, "peers": []}
         self._cache_lock = threading.Lock()
@@ -150,19 +154,23 @@ class LinkManager:
     # -- LAN discovery (CR-20261130-lan-discovery) -----------------------------
 
     async def _start_discovery(self):
+        # Loopback-bound instances listen only on loopback so they can be
+        # tested without seeing real LAN broadcasts; LAN instances listen on
+        # all interfaces to receive broadcasts.
+        listen_host = "127.0.0.1" if self._loopback_bind() else "0.0.0.0"
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-            sock.bind(("0.0.0.0", discovery.DISCOVERY_PORT))
+            sock.bind((listen_host, discovery.DISCOVERY_PORT))
         except OSError as exc:
             log.warning("LAN discovery unavailable: %s", exc)
             return
         self._discovery_transport, _ = await self._loop.create_datagram_endpoint(
             lambda: _DiscoveryProtocol(self), sock=sock)
         self._announce_task = asyncio.create_task(self._announce_loop())
-        log.info("LAN discovery on UDP %s (announce %s), local %s",
-                 discovery.DISCOVERY_PORT,
+        log.info("LAN discovery on UDP %s:%s (announce %s), local %s",
+                 listen_host, discovery.DISCOVERY_PORT,
                  "off (loopback bind)" if self._loopback_bind() else "on",
                  self.station_id)
 
@@ -192,7 +200,40 @@ class LinkManager:
         if entry["station_id"] == self.station_id:
             self.discovery.entries.pop(entry["station_id"], None)
             return
+        self._maybe_auto_add(entry)
         self._refresh()
+
+    def _maybe_auto_add(self, entry):
+        """Auto-add a discovered LAN peer and let the dial loop challenge it
+        (CR-20261130-lan-autoadd). Never for public/WAN, never auto-verified."""
+        station_id = entry["station_id"]
+        if station_id in self._auto_added:
+            return
+        if any(peer.get("remote_id") == station_id
+               or (peer.get("host") == entry["host"]
+                   and int(peer.get("port", 0)) == entry["port"])
+               for peer in self.peers.values()):
+            self._auto_added.add(station_id)
+            return
+        if len(self.peers) >= MAX_PEERS:
+            log.warning("LAN discovery auto-add skipped: peer limit reached")
+            return
+        self._auto_added.add(station_id)
+        peer = {"id": "PR-" + uuid.uuid4().hex[:6], "name": entry["name"],
+                "host": entry["host"], "port": entry["port"],
+                "fingerprint": entry["fingerprint"], "verified": False,
+                "enabled": True, "remote_id": station_id}
+        with self.store.connect() as db:
+            peers = self.store.setting(db, "net_peers", []) or []
+            peers.append(peer)
+            self.store.set_setting(db, "net_peers", peers)
+        self._load_config()
+        self.next_dial[peer["id"]] = time.monotonic()
+        self._set_status(peer["id"], "offline", detail="auto-added from LAN discovery")
+        self._event("NETWORK", "Auto-added discovered peer %s (%s:%s)" % (
+            entry["name"], entry["host"], entry["port"]))
+        log.info("Auto-added discovered peer %s at %s:%s", entry["name"],
+                 entry["host"], entry["port"])
 
     def status(self):
         with self._cache_lock:
