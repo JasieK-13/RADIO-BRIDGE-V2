@@ -37,3 +37,6 @@ Owner confirms original TX was an unidentified inexpensive toy-style analogue ra
 
 ## V1 README supplied
 Confirmed original decoder was DSD+; FMP24 launcher, event-file parsing, n8n webhooks, inbound ACKs, alias tracking, GPS/TMS/commands and JSONL logs were documented. Revised decoder priority: use existing DSD+ first, keep DSD-FME as alternative. No live audio payload in the event file; capture decoded audio separately. See [technical reference](V1-README-REFERENCE.md).
+
+## 2026-11-30 — Design approved and UI sprint started
+Owner approved browser-based UI, replaceable frontend, Windows and Linux compatibility, decoder chosen by tests, £0 initial budget and core-first priorities. While away from PC, review interface first. Created `develop` branch and mock-only responsive dashboard with eight sections, simulated RX/SMS/GPS/fault actions, logs and station rename. Frontend uses a separate provider interface to permit later HTTP/WebSocket adapter or native frontend. No RF output, actual backend or PC testing yet. See [UI design](UI-DESIGN.md) and [API contract](UI-API-CONTRACT.md).
