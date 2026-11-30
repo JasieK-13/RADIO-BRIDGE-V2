@@ -169,10 +169,18 @@
       const tooltip=esc(s.name)+" · "+fmt(s.latitude,4)+", "+fmt(s.longitude,4)+
         " ("+esc(isFake?"fake test station":s.source)+(s.accuracy_m!=null?" · "+fmtAccuracy(s.accuracy_m):"")+
         (s.updated_at?" · "+esc(s.updated_at.replace("T"," ").slice(0,19)):"")+")";
-      stationLayer.addLayer(L.circleMarker([s.latitude,s.longitude],
-        isFake?{radius:6,color:"#8a8a8a",weight:2,dashArray:"3 3",fillColor:"#d9d9d9",fillOpacity:0.9}
-              :{radius:6,color:"#315b89",weight:2,fillColor:"#8ab9cf",fillOpacity:0.9})
-        .bindTooltip(tooltip));
+      const isLocal=s.id===(state.station&&state.station.id);
+      const role=isFake?"fake":isLocal?"local":"configured";
+      const title=s.name+(isFake?" [TEST]":isLocal?" [LOCAL]":"");
+      const icon=L.divIcon({className:"rb-station-icon rb-station-"+role,
+        html:'<span class="rb-station-dot" aria-hidden="true"></span>',
+        iconSize:[24,24],iconAnchor:[12,12]});
+      const marker=L.marker([s.latitude,s.longitude],{icon,title:tooltip.replace(/&(?:amp|lt|gt|quot|#39);/g,c=>({"&amp;":"&","&lt;":"<","&gt;":">","&quot;":'"',"&#39;":"'"}[c])),
+        alt:title,keyboard:true,zIndexOffset:isLocal?1000:500});
+      marker.bindTooltip(esc(title),{permanent:true,direction:"top",offset:[0,-13],
+        className:"rb-station-label rb-label-"+role,opacity:1});
+      marker.bindPopup(tooltip);
+      stationLayer.addLayer(marker);
     });
     if(LAYERS.links)links.forEach(l=>{
       if(!Array.isArray(l.path)||l.path.length<2)return;
@@ -252,7 +260,7 @@
      Clearly labelled; distances/rings are illustrative only. */
   function fallbackSvg(state){
     const pts=(state.stations||[]).filter(s=>typeof s.latitude==="number")
-      .map(s=>({lat:s.latitude,lon:s.longitude,name:s.name,fake:s.source==="fake"}));
+      .map(s=>({lat:s.latitude,lon:s.longitude,name:s.name,fake:s.source==="fake",local:s.id===(state.station&&state.station.id)}));
     const trail=(state.positions||[]).slice().reverse()
       .filter(p=>typeof p.latitude==="number").map(p=>({lat:p.latitude,lon:p.longitude}));
     if(!pts.length&&!trail.length){
@@ -279,8 +287,8 @@
     const gps=LAYERS.gps?trail.map(p=>'<circle cx="'+X(p.lon)+'" cy="'+Y(p.lat)+'" r="3" fill="#7946a0" stroke="white"/>').join(""):"";
     const gpsLine=LAYERS.gps&&LAYERS.trail&&trail.length>1?'<polyline points="'+trail.map(p=>X(p.lon)+","+Y(p.lat)).join(" ")+'" fill="none" stroke="#7946a0" stroke-width="2"/>':"";
     const markers=LAYERS.stations?pts.map((p,i)=>{
-      const fill=p.fake?"#d9d9d9":"#315b89",stroke=p.fake?"#8a8a8a":"white";
-      return '<rect x="'+(X(p.lon)-4)+'" y="'+(Y(p.lat)-4)+'" width="8" height="8" fill="'+fill+'" stroke="'+stroke+'" '+(p.fake?'stroke-dasharray="2 1"':"")+'/><text x="'+X(p.lon)+'" y="'+(Y(p.lat)+15)+'" font-size="10" text-anchor="middle" fill="#222">'+esc(p.name)+(p.fake?" (fake)":"")+'</text>';
+      const x=X(p.lon),y=Y(p.lat);
+      return '<circle cx="'+x+'" cy="'+y+'" r="9" fill="white" stroke="#202020" stroke-width="1.5"/><circle cx="'+x+'" cy="'+y+'" r="6" fill="'+(p.local&&!p.fake?"#214c7c":p.fake?"#555":"#804d1b")+'" '+(p.fake?'stroke="white" stroke-dasharray="2 1"':"")+'/><text x="'+x+'" y="'+(y-14)+'" font-size="12" font-weight="bold" text-anchor="middle" fill="#222" stroke="white" stroke-width="3" paint-order="stroke">'+esc(p.name)+(p.fake?" [TEST]":p.local?" [LOCAL]":"")+'</text>';
     }).join(""):"";
     return '<div class="map-label">Offline schematic — map tiles unavailable</div>'+
       '<svg class="network-map" viewBox="0 0 480 270" role="img" aria-label="Offline schematic network map with synthetic station and coverage layers">'+
