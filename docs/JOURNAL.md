@@ -34,3 +34,6 @@ Owner confirms RTL-SDR, SDR++ and original equipment still available. V1 source 
 
 ## Hybrid voice clarification
 Owner confirms original TX was an unidentified inexpensive toy-style analogue radio. V2 should bridge clear DMR voice through decoded PCM and VoIP to remote analogue FM, in either direction, alongside FM-to-FM and existing DMR SMS/GPS services. No DMR RF encoding or encryption required initially. See [hybrid voice design](HYBRID-VOICE.md). TX hardware suitability and authorization remain unverified.
+
+## V1 README supplied
+Confirmed original decoder was DSD+; FMP24 launcher, event-file parsing, n8n webhooks, inbound ACKs, alias tracking, GPS/TMS/commands and JSONL logs were documented. Revised decoder priority: use existing DSD+ first, keep DSD-FME as alternative. No live audio payload in the event file; capture decoded audio separately. See [technical reference](V1-README-REFERENCE.md).
