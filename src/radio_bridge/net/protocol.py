@@ -5,6 +5,7 @@ sequence rules are unit-testable in isolation.
 
 Wire format: 4-byte big-endian length prefix + UTF-8 JSON.
 """
+import ipaddress
 import json
 import os
 import struct
@@ -140,6 +141,19 @@ def validate(message):
                     or not 0 <= observed_port <= 65535):
                 return "invalid observed port"
     if mtype == "HELLO":
+        public_ip = message.get("public_ip")
+        if public_ip is not None:
+            if not isinstance(public_ip, str) or not 7 <= len(public_ip) <= 45:
+                return "invalid public address"
+            try:
+                ipaddress.ip_address(public_ip)
+            except ValueError:
+                return "invalid public address"
+        public_port = message.get("public_port")
+        if public_port is not None:
+            if (isinstance(public_port, bool) or not isinstance(public_port, int)
+                    or not 1024 <= public_port <= 65535):
+                return "invalid public port"
         cert_pem = message["cert_pem"]
         if not 1 <= len(cert_pem) <= MAX_CERT_PEM_CHARS or "BEGIN CERTIFICATE" not in cert_pem:
             return "invalid certificate"
@@ -194,6 +208,16 @@ def validate(message):
         for entry in stations:
             if not isinstance(entry, dict):
                 return "invalid station entry"
+            public_ip, public_port = entry.get("public_ip"), entry.get("public_port")
+            if public_ip is not None or public_port is not None:
+                if not isinstance(public_ip, str) or not isinstance(public_port, int):
+                    return "invalid station endpoint"
+                try:
+                    ipaddress.ip_address(public_ip)
+                except ValueError:
+                    return "invalid station endpoint"
+                if not 1024 <= public_port <= 65535:
+                    return "invalid station endpoint"
             sid, name = entry.get("id"), entry.get("name")
             if (not isinstance(sid, str) or not 1 <= len(sid) <= MAX_STATION_ID_CHARS
                     or not sid.isprintable()):

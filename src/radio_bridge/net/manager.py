@@ -91,6 +91,7 @@ class LinkManager:
         self._stun_status = dict(STUN_DISABLED)
         self._stun_server = (STUN_DEFAULT_HOST, STUN_DEFAULT_PORT)
         self._via = {}  # peer_id -> stations advertised by that peer
+        self._public = {}  # peer_id -> (ip, port) published in HELLO
         self._observed = None  # public address the peer/hub sees for us
         self._status_cache = {"state": "Disabled", "port": None,
                               "local_fingerprint": None, "peers": []}
@@ -371,9 +372,38 @@ class LinkManager:
             link.remote_id or "?", destination))
 
     def on_stations(self, link, stations):
-        """Remember the stations a peer advertised as reachable through it."""
+        """Remember reachable stations and queue direct attempts for those with
+        a published public endpoint."""
         self._via[link.peer_id] = [dict(entry) for entry in stations
                                    if entry.get("id") and entry.get("id") != self.station_id]
+        for entry in stations:
+            if not entry.get("public_ip") or not entry.get("public_port"):
+                continue
+            if entry.get("id") == self.station_id:
+                continue
+            if any(peer.get("remote_id") == entry["id"] for peer in self.peers.values()):
+                continue
+            if any(peer.get("host") == entry["public_ip"]
+                   and int(peer.get("port") or 0) == entry["public_port"]
+                   for peer in self.peers.values()):
+                continue
+            if len(self.peers) >= MAX_PEERS:
+                log.warning("Direct peer skipped: peer limit reached")
+                break
+            peer = {"id": "PR-" + uuid.uuid4().hex[:6],
+                    "name": str(entry.get("name") or entry["id"])[:32],
+                    "host": entry["public_ip"], "port": int(entry["public_port"]),
+                    "fingerprint": None, "verified": False, "enabled": True,
+                    "remote_id": entry["id"], "auto": True, "direct": True}
+            with self.store.connect() as db:
+                peers = self.store.setting(db, "net_peers", []) or []
+                peers.append(peer)
+                self.store.set_setting(db, "net_peers", peers)
+            self._load_config()
+            self.next_dial[peer["id"]] = time.monotonic()
+            self._set_status(peer["id"], "offline", detail="direct attempt queued")
+            self._event("NETWORK", "Direct endpoint advertised for %s (%s:%s)" % (
+                peer["name"], peer["host"], peer["port"]))
         self._refresh()
 
     def _advertise(self):
@@ -381,8 +411,12 @@ class LinkManager:
         entries = {}
         for link in self.links.values():
             if link.remote_id:
-                entries[link.remote_id] = {"id": link.remote_id,
-                                           "name": link.remote_name or link.remote_id}
+                entry = {"id": link.remote_id,
+                         "name": link.remote_name or link.remote_id}
+                endpoint = self._public.get(link.peer_id)
+                if endpoint:
+                    entry["public_ip"], entry["public_port"] = endpoint
+                entries[link.remote_id] = entry
         for link in self.links.values():
             stations = [entry for sid, entry in entries.items()
                         if sid != link.remote_id and sid != self.station_id]
@@ -619,6 +653,8 @@ class LinkManager:
             elif not peer.get("fingerprint"):
                 await self._persist_peer(peer["id"], fingerprint=fingerprint)
                 peer = self.peers[peer["id"]]
+            if hello.get("public_ip") and hello.get("public_port"):
+                self._public[peer["id"]] = (hello["public_ip"], hello["public_port"])
             link = Link(self, peer["id"], reader, writer, inbound=True, remote_addr=addr,
                         remote_fingerprint=fingerprint, remote_id=hello["station_id"],
                         remote_name=hello["name"], remote_version=hello["protocol_version"],
@@ -686,6 +722,22 @@ class LinkManager:
                  peer["name"], hello["station_id"], addr[0])
         return self.peers.get(peer["id"])
 
+    def public_endpoint(self):
+        """Our mapped control endpoint (ip, port) while WAN direct is active."""
+        if self.wan_direct is None:
+            return None
+        status = self.wan_direct.status
+        ip = status.get("external_ip")
+        if not status.get("mapped") or not ip:
+            return None
+        try:
+            import ipaddress as _ip
+            if not _ip.ip_address(ip).is_global:
+                return None
+        except ValueError:
+            return None
+        return ip, self._port
+
     def _dialable(self, peer):
         """Inbound-only peers (adopted on contact) are never dialled back."""
         return peer.get("enabled", True) and not peer.get("inbound_only")
@@ -743,11 +795,15 @@ class LinkManager:
                 raise LinkClosed("fingerprint_mismatch",
                                  "certificate does not match the configured pin")
             session = uuid.uuid4().hex
-            writer.write(encode({"type": "HELLO", "seq": 0, "session": session,
-                                 "station_id": self.station_id, "name": self.station_name,
-                                 "protocol_version": self._protocol_version(),
-                                 "caps": CAPABILITIES,
-                                 "cert_pem": certificate_pem(self.identity[0])}))
+            hello = {"type": "HELLO", "seq": 0, "session": session,
+                     "station_id": self.station_id, "name": self.station_name,
+                     "protocol_version": self._protocol_version(),
+                     "caps": CAPABILITIES,
+                     "cert_pem": certificate_pem(self.identity[0])}
+            endpoint = self.public_endpoint()
+            if endpoint:
+                hello["public_ip"], hello["public_port"] = endpoint
+            writer.write(encode(hello))
             await writer.drain()
             challenge, leftover = await asyncio.wait_for(
                 self._read_first(reader, "CHALLENGE", allow_error=True), HANDSHAKE_TIMEOUT)
