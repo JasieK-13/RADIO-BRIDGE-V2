@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-30 — `--allow-public-peers`: client-side WAN opt-in (feature/network-net1, not merged)
+- The dialing side previously had to pass `--wan-direct`, which also asked its own router for a port mapping and ran a STUN lookup — unnecessary when only dialing out. New `--allow-public-peers` flag permits public peer hosts without mapping or STUN; `--wan-direct` still implies it, so existing command lines behave the same.
+- The refusal message for a public host now names both flags instead of only mentioning a security review, and the Server / Peers hint text matches.
+- Tests: **83 passed** locally (Windows 11, Python 3.14.10). New coverage: `create_app(..., allow_public_peers=True)` accepts a public peer over the action API, the default still returns 400, and the error text names `--allow-public-peers`.
+- Nothing else changes: no public binding, no relay, no ICE; the listener and the security review boundary are untouched.
+
 ## 2026-11-30 — UPnP WAN-direct fix and live router verification (feature/network-net1, not merged)
 - Fixed two defects found while exercising `--wan-direct` against a router that does advertise an IGD. `upnpclient` marshals `DT_BOOL` arguments as strings, so `NewEnabled=True` raised `'bool' object has no attribute 'lower'` and the mapping failed silently; the value is now `"1"`. The success log in `LinkManager._start_wan_direct` referenced a non-existent `self.local_ip` and aborted application startup immediately after a successful mapping (which had then been rolled back); it now uses the mapper's local address.
 - Verified on the owner's Vodafone PowerHub: the IGD is discovered (`WANIPConnection`), the TCP control port is mapped to this PC, the external endpoint is reported in the snapshot/UI, and lease renewal/removal is active for the running instance. STUN reports Full Cone with a public UDP endpoint.

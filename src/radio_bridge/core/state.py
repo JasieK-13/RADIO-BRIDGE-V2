@@ -8,7 +8,7 @@ from .paths import data_dir
 from .receive import reduce_receive
 from ..decoders.mock import ACTIONS, MockAdapter
 from ..mapping.geodesy import great_circle_points, haversine_km, initial_bearing_deg, validate_position
-from ..net.addresses import PEER_MESSAGE, is_lan_address
+from ..net.addresses import PEER_MESSAGE, PUBLIC_PEER_MESSAGE, is_lan_address
 from ..net.wan import summary as wan_summary
 from ..storage.database import Store
 
@@ -45,7 +45,7 @@ def _normalise_peer_payload(payload, allow_public=False):
         except ValueError:
             raise InvalidAction(PEER_MESSAGE) from None
         if not is_lan_address(address) and not allow_public:
-            raise InvalidAction(PEER_MESSAGE)
+            raise InvalidAction(PUBLIC_PEER_MESSAGE)
     port = payload.get("port")
     if isinstance(port, bool) or type(port) is not int or not 1024 <= port <= 65535:
         raise InvalidAction("Peer port must be a whole number between 1024 and 65535.")

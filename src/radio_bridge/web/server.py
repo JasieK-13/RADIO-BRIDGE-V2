@@ -14,19 +14,26 @@ class Action(BaseModel):
     action: str = Field(max_length=40)
     payload: dict = Field(default_factory=dict)
 
-def create_app(directory=None, net_port=0, net_bind="127.0.0.1", wan_direct=False):
+def create_app(directory=None, net_port=0, net_bind="127.0.0.1", wan_direct=False,
+               allow_public_peers=None):
     @asynccontextmanager
     async def lifespan(app):
         gateway = Gateway(directory)
         manager = None
         app.state.gateway = gateway
         try:
+            # Public peer hosts need an explicit opt-in. --wan-direct implies it
+            # (it already maps this side); --allow-public-peers covers the dialing
+            # side, which does not need a mapping of its own.
+            if allow_public_peers is None:
+                gateway.allow_public_peers = bool(wan_direct)
+            else:
+                gateway.allow_public_peers = bool(allow_public_peers)
             if net_port:
                 # NET-0/1 peer control (CR-20261130-network-first): disabled by
                 # default; LAN binding only via explicit --net-bind
                 # (CR-20261130-lan-binding). --wan-direct opts into UPnP/STUN
                 # (CR-20261130-wan-direct-upnp).
-                gateway.allow_public_peers = bool(wan_direct)
                 manager = LinkManager(directory)
                 gateway.attach_network(manager)
                 await manager.start(net_port, bind=net_bind, wan_direct=wan_direct)

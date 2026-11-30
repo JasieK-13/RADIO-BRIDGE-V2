@@ -66,3 +66,13 @@ removed on shutdown. A connection to the external endpoint from the same LAN
 (carrier hairpin) is refused, as expected for this router, so reachability must
 be tested from a different network. Still unverified: inbound from a second
 network, behaviour across a WAN address change, and long-run lease renewal.
+
+## Follow-up 2026-11-30: `--allow-public-peers` for the dialing side
+Testing from a second network showed the client also had to pass `--wan-direct`
+just to type a public peer address, which made it map its own control port for
+no reason. A separate `--allow-public-peers` flag now grants the public-peer
+allowance alone; `--wan-direct` still implies it, so existing command lines keep
+working. The refusal message names both flags. This does not widen the security
+boundary: public binding is still refused, only outbound dialling to an
+explicitly added public host is permitted, and the TLS pinning + challenge-
+response handshake is unchanged.

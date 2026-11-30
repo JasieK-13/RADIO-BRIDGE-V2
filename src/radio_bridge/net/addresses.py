@@ -22,8 +22,10 @@ BIND_MESSAGE = ("Bind address must be 127.0.0.1, a private LAN address, a privat
                 "overlay address (e.g. Tailscale 100.64/10), or 0.0.0.0 for an "
                 "explicit trial; public addresses need the WAN security review.")
 PEER_MESSAGE = ("Peer host must be localhost, a loopback/private LAN address, or a "
-                "private overlay address (Tailscale 100.64/10); public/WAN peers "
-                "need the WAN security review.")
+                "private overlay address (Tailscale 100.64/10).")
+PUBLIC_PEER_MESSAGE = ("Public/WAN peer hosts are refused unless the app is started "
+                       "with --wan-direct (map this side) or --allow-public-peers "
+                       "(dial out to public peers only).")
 
 
 def is_lan_address(address):

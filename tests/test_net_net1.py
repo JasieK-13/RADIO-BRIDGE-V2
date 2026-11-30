@@ -366,14 +366,39 @@ def test_wan_direct_without_gateway(monkeypatch):
 
 def test_public_peer_requires_wan_direct(tmp_path):
     gateway = Gateway(tmp_path)
-    with pytest.raises(InvalidAction):
+    with pytest.raises(InvalidAction) as blocked:
         gateway.dispatch("add_peer", {"name": "Wan", "host": "203.0.113.50",
                                       "port": 8766})
+    assert "--allow-public-peers" in str(blocked.value)
     gateway.allow_public_peers = True
     snapshot = gateway.dispatch("add_peer", {"name": "Wan", "host": "203.0.113.50",
                                              "port": 8766})
     assert snapshot["network"]["peers"][0]["host"] == "203.0.113.50"
     gateway.stop()
+
+
+def test_allow_public_peers_flag_without_mapping(tmp_path):
+    from fastapi.testclient import TestClient
+    from radio_bridge.web.server import create_app
+    # Client-side WAN opt-in: public peers may be dialled even though this
+    # instance never asks the router for a mapping (net_port=0, no wan_direct).
+    with TestClient(create_app(tmp_path, allow_public_peers=True),
+                    base_url="http://127.0.0.1") as client:
+        response = client.post("/api/v1/actions", headers=HEADERS,
+                               json={"action": "add_peer",
+                                     "payload": {"name": "Wan", "host": "203.0.113.50",
+                                                 "port": 8766}})
+        assert response.status_code == 200, response.text
+        peers = response.json()["network"]["peers"]
+        assert peers[0]["host"] == "203.0.113.50"
+    # Default stays closed.
+    with TestClient(create_app(tmp_path), base_url="http://127.0.0.1") as client:
+        response = client.post("/api/v1/actions", headers=HEADERS,
+                               json={"action": "add_peer",
+                                     "payload": {"name": "Wan2", "host": "203.0.113.51",
+                                                 "port": 8767}})
+        assert response.status_code == 400, response.text
+        assert "allow-public-peers" in response.json()["detail"]
 
 
 def test_challenge_signature_roundtrip_and_tamper(tmp_path):
