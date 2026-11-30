@@ -1,0 +1,58 @@
+from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from ..core.state import Gateway, InvalidAction
+
+class Action(BaseModel):
+    action: str = Field(max_length=40)
+    payload: dict = Field(default_factory=dict)
+
+def create_app(directory=None):
+    @asynccontextmanager
+    async def lifespan(app):
+        app.state.gateway = Gateway(directory)
+        try:
+            yield
+        finally:
+            app.state.gateway.stop()
+
+    app = FastAPI(title="Radio Bridge V2", version="0.1.0", lifespan=lifespan,
+                  docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+
+    @app.middleware("http")
+    async def local_api(request: Request, call_next):
+        if request.url.path.startswith("/api/"):
+            origin = request.headers.get("origin")
+            if origin:
+                try:
+                    parsed = urlsplit(origin)
+                    if parsed.scheme != request.url.scheme or parsed.netloc != request.url.netloc:
+                        return __import__("starlette.responses", fromlist=["JSONResponse"]).JSONResponse({"detail": "Origin not allowed"}, status_code=403)
+                except ValueError:
+                    return __import__("starlette.responses", fromlist=["JSONResponse"]).JSONResponse({"detail": "Invalid origin"}, status_code=403)
+            if request.method not in ("GET", "HEAD") and request.headers.get("x-radio-bridge") != "local-ui":
+                return __import__("starlette.responses", fromlist=["JSONResponse"]).JSONResponse({"detail": "Local UI header required"}, status_code=403)
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        return response
+
+    @app.get("/api/v1/status")
+    def status(request: Request):
+        return request.app.state.gateway.snapshot()
+
+    @app.post("/api/v1/actions")
+    def dispatch(action: Action, request: Request):
+        try:
+            return request.app.state.gateway.dispatch(action.action, action.payload)
+        except InvalidAction as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="ui")
+    return app
