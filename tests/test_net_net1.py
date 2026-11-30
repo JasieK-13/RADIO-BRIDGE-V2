@@ -518,6 +518,53 @@ def test_stun_lookup_falls_back_when_pystun_is_refused(monkeypatch):
     assert result["server"] == "192.0.2.10:3478"
 
 
+def test_stun_runs_at_startup_by_default(tmp_path, monkeypatch):
+    from radio_bridge.net import manager as net_manager
+    calls = []
+
+    def fake_lookup(host, port):
+        calls.append((host, port))
+        return {"enabled": True, "external_ip": "203.0.113.9", "external_port": 4321,
+                "nat_type": "Full Cone", "server": "%s:%s" % (host, port), "error": None}
+
+    monkeypatch.setattr(net_manager, "_stun_lookup", fake_lookup)
+
+    async def scenario():
+        manager = net_manager.LinkManager(tmp_path)
+        with manager.store.connect() as db:
+            manager.store.set_setting(db, "station_id", "LOCAL-STUNT")
+        await manager.start(_free_port(), bind="127.0.0.1", stun=True)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not calls:
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(0.1)
+        assert calls == [(net_manager.STUN_DEFAULT_HOST, net_manager.STUN_DEFAULT_PORT)]
+        assert manager._stun_status["external_ip"] == "203.0.113.9"
+        assert manager._stun_status["enabled"] is True
+        await manager.stop()
+
+    asyncio.run(scenario())
+
+
+def test_stun_skipped_when_disabled(tmp_path, monkeypatch):
+    from radio_bridge.net import manager as net_manager
+    calls = []
+    monkeypatch.setattr(net_manager, "_stun_lookup",
+                        lambda host, port: calls.append((host, port)) or {})
+
+    async def scenario():
+        manager = net_manager.LinkManager(tmp_path)
+        with manager.store.connect() as db:
+            manager.store.set_setting(db, "station_id", "LOCAL-NOSTUN")
+        await manager.start(_free_port(), bind="127.0.0.1")
+        await asyncio.sleep(0.3)
+        assert calls == []
+        assert manager._stun_status["enabled"] is False
+        await manager.stop()
+
+    asyncio.run(scenario())
+
+
 def test_challenge_signature_roundtrip_and_tamper(tmp_path):
     pem, fingerprint = load_or_create(tmp_path / "id", "LOCAL-SIG")
     cert = load_certificate(certificate_pem(pem))

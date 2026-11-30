@@ -90,3 +90,16 @@ our own server even though it was healthy. A minimal RFC 5389 binding request
 address: the external IP/port is reported with the label `Unknown (binding
 only; server does not answer RFC 3489 tests)`. No NAT-type guessing is added;
 pystun3 remains the only source of a NAT type.
+
+## Follow-up 2026-11-30 (2): STUN for every networked client
+STUN no longer depends on `--wan-direct`. A client that is started with
+`--net-port` performs one lookup in the background (so startup is not delayed)
+and reports the result in Server / Peers; `--no-stun` skips it and
+`--stun-host`/`--stun-port` choose the server. `--wan-direct` now only controls
+the UPnP mapping. This is diagnostic: the lookup does not affect the TCP control
+link, and no NAT behaviour is added.
+
+A one-file Windows client build is now produced by
+`packaging/windows/build.ps1` (PyInstaller 6.22.3, same flags as the Linux
+build). It was smoke-tested: networking on 0.0.0.0:8797 reported
+`Full Cone` with the public endpoint at startup.

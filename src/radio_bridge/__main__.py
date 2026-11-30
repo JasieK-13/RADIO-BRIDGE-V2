@@ -19,9 +19,11 @@ def main():
     parser.add_argument("--allow-public-peers", action="store_true",
                         help="no-op in development builds: public peers are always allowed")
     parser.add_argument("--stun-host", default=None,
-                        help="STUN server used by --wan-direct (default stun.l.google.com)")
+                        help="STUN server used by the startup lookup (default stun.l.google.com)")
     parser.add_argument("--stun-port", type=int, default=0,
-                        help="STUN server port used by --wan-direct (default 19302)")
+                        help="STUN server port used by the startup lookup (default 19302)")
+    parser.add_argument("--no-stun", action="store_true",
+                        help="skip the startup STUN lookup (it runs by default when networking is enabled)")
     parser.add_argument("--open-browser", action="store_true")
     args = parser.parse_args()
     if not 1024 <= args.port <= 65535:
@@ -41,10 +43,11 @@ def main():
     logging.info("Simulation mode, RF disabled. Data directory: %s", directory)
     if args.net_port:
         logging.info("Peer networking enabled on %s:%s (TLS pinned)", net_bind, args.net_port)
+        if not args.no_stun:
+            logging.info("STUN lookup on startup: %s:%s",
+                         args.stun_host or "stun.l.google.com", args.stun_port or 19302)
     if args.wan_direct:
-        logging.info("WAN direct enabled: UPnP mapping + STUN discovery (opt-in)")
-        if args.stun_host:
-            logging.info("STUN server: %s:%s", args.stun_host, args.stun_port or 19302)
+        logging.info("WAN direct enabled: UPnP mapping (opt-in)")
     url = f"http://127.0.0.1:{args.port}/"
     print(f"Open {url} — Ctrl+C stops the server.")
     class Server(uvicorn.Server):
@@ -55,7 +58,7 @@ def main():
                     webbrowser.open(url)
                 except Exception:
                     logging.warning("Browser could not open; use the printed URL.")
-    Server(uvicorn.Config(create_app(directory, net_port=args.net_port, net_bind=net_bind, wan_direct=args.wan_direct, stun_host=args.stun_host, stun_port=args.stun_port or None), host="127.0.0.1", port=args.port, access_log=False)).run()
+    Server(uvicorn.Config(create_app(directory, net_port=args.net_port, net_bind=net_bind, wan_direct=args.wan_direct, stun=not args.no_stun, stun_host=args.stun_host, stun_port=args.stun_port or None), host="127.0.0.1", port=args.port, access_log=False)).run()
 
 if __name__ == "__main__":
     main()

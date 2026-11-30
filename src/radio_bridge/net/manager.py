@@ -97,7 +97,7 @@ class LinkManager:
     # -- public API ---------------------------------------------------------
 
     async def start(self, port, bind="127.0.0.1", wan_direct=False,
-                    stun_host=None, stun_port=None):
+                    stun=False, stun_host=None, stun_port=None):
         """Begin networking. ``port`` <= 0 leaves the manager disabled."""
         self._loop = asyncio.get_running_loop()
         self._reconfig_event = asyncio.Event()
@@ -121,6 +121,9 @@ class LinkManager:
         self._tasks.append(asyncio.create_task(self._dial_loop()))
         self._tasks.append(asyncio.create_task(self._reconfig_loop()))
         await self._start_discovery()
+        if stun:
+            # Diagnostic only, in the background so the UI comes up immediately.
+            self._tasks.append(asyncio.create_task(self._stun_task()))
         if wan_direct:
             await self._start_wan_direct()
         log.info("Peer networking listening on %s:%s (TLS pinned)",
@@ -193,24 +196,31 @@ class LinkManager:
 
     async def _start_wan_direct(self):
         if self._loopback_bind():
-            self._stun_status = {**STUN_DISABLED, "enabled": True,
-                                 "server": "%s:%s" % self._stun_server,
-                                 "error": "wan-direct requires a non-loopback bind"}
             log.warning("WAN direct ignored: bind is loopback")
             return
         self.wan_direct = WanDirect(self._port, self._bind)
         await self.wan_direct.start()
-        self._stun_status = await asyncio.to_thread(_stun_lookup, *self._stun_server)
         self._wan_renew_task = asyncio.create_task(self._wan_renew_loop())
         mapped = self.wan_direct.status
         if mapped.get("mapped"):
-            log.info("WAN direct: UPnP mapped %s:%s -> %s (STUN %s/%s)",
+            log.info("WAN direct: UPnP mapped %s:%s -> %s",
                      mapped.get("external_ip"), self._port,
-                     self.wan_direct.local_ip,
-                     self._stun_status.get("external_ip"),
-                     self._stun_status.get("nat_type"))
+                     self.wan_direct.local_ip)
         else:
             log.warning("WAN direct unavailable: %s", mapped.get("error"))
+
+    async def _stun_task(self):
+        """STUN lookup for clients: runs whenever networking is enabled unless
+        --no-stun is given (owner request 2026-11-30). Diagnostic only."""
+        result = await asyncio.to_thread(_stun_lookup, *self._stun_server)
+        self._stun_status = result
+        if result.get("error"):
+            log.warning("STUN %s failed: %s", result.get("server"), result["error"])
+        else:
+            log.info("STUN %s: %s:%s (%s)", result.get("server"),
+                     result.get("external_ip"), result.get("external_port"),
+                     result.get("nat_type"))
+        self._refresh()
 
     async def _wan_renew_loop(self):
         while True:

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-30 — STUN on every networked client + Windows client build (feature/network-net1, not merged)
+- STUN now runs automatically whenever `--net-port` is given, in a background task, and no longer requires `--wan-direct`. `--no-stun` disables it; `--stun-host`/`--stun-port` select the server. `--wan-direct` is now only the UPnP mapping switch.
+- The result still appears in Server / Peers (hidden until the lookup finishes, so the UI is not delayed) and in the log.
+- New `packaging/windows/build.ps1` (PyInstaller 6.22.3, same flags as the Linux container build) produces `dist/radio-bridge-windows.exe`. Smoke test: 26.2 MB exe, startup with `--net-port` reported `Full Cone` and the public UDP endpoint.
+- Tests: **90 passed** locally (Windows 11, Python 3.14.10); new coverage asserts the startup lookup runs with the default server and that it is skipped when STUN is disabled.
+- Artefacts: rebuilt Linux AppImage/deb/tarball and the Windows exe are published on the LAN download page with checksums in the journal.
+
 ## 2026-11-30 — Open peer trust for development builds (CR-20261130-open-trust, feature/network-net1, not merged)
 - Public peer hosts are allowed by default: the "WAN security review" refusal is gone from the normal path and `--allow-public-peers` is a no-op kept for compatibility. The gate stays reachable via `allow_public_peers=False` for tests or a future build.
 - Inbound connections with no pinned fingerprint are no longer refused. After the TLS handshake and challenge-response signature prove the key, the peer is adopted (TOFU), pinned, marked **unverified** and `inbound_only` so it is never dialled back; a `NETWORK` event records it. The 20-peer cap still applies (`peer_limit` beyond it).

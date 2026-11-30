@@ -139,3 +139,9 @@ Security impact recorded in the CR: an unknown party who can reach the port can 
 Owner also asked to close UPnP while this work runs: the 8795/8802 instances were stopped and the mappings for TCP 8766, UDP/TCP 3478 and UDP 49160–49170 were deleted through the IGD; a second delete pass returned `NoSuchEntryInArray`, so no port mappings remain.
 
 Tests: 88 passed (Windows 11, Python 3.14.10). New coverage: public peer accepted by default via the API and gateway, the gate still closable with an explicit message, and an in-process dialer/listener pair where the listener adopts the unknown peer as unverified and inbound-only.
+
+**STUN for clients + Windows build (owner request 2026-11-30):** the lookup no longer depends on `--wan-direct`; any instance started with `--net-port` runs it in the background (`--no-stun` to skip, `--stun-host`/`--stun-port` to choose the server), and `--wan-direct` now only controls the UPnP mapping. The UI row appears once the result is in, so startup is not delayed.
+
+Built a one-file Windows client with PyInstaller 6.22.3 (`packaging/windows/build.ps1`, same flags as the Linux build): `dist/radio-bridge-windows.exe`, 26,227,147 bytes. Smoke test with `--net-port 8797` reported `Full Cone` and the public UDP endpoint, so a client "experiences STUN" without any other flag.
+
+Tests: 90 passed (Windows 11, Python 3.14.10). New tests assert the background lookup uses the configured server and that disabling it performs no lookup.
