@@ -15,7 +15,7 @@ def main():
     parser.add_argument("--net-bind", default="127.0.0.1",
                         help="control listener address (loopback or private LAN/overlay only)")
     parser.add_argument("--wan-direct", action="store_true",
-                        help="opt in to WAN direct: UPnP port mapping + STUN discovery, and accept public peers")
+                        help="opt in to WAN direct: UPnP mapping of the TCP control port")
     parser.add_argument("--allow-public-peers", action="store_true",
                         help="no-op in development builds: public peers are always allowed")
     parser.add_argument("--stun-host", default=None,
