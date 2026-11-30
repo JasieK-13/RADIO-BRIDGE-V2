@@ -1,3 +1,7 @@
+
+## Working with multiple contributors and AI agents
+**Start with [AGENTS.md](AGENTS.md) and [current project handover](docs/HANDOVER.md).** See [CONTRIBUTING.md](CONTRIBUTING.md) for feature branches and PRs into develop. The handover supersedes older architecture/roadmap proposals where they conflict. Main is not the active development branch.
+
 # RADIO BRIDGE V2
 
 > Portable, internet-linked two-way radio gateways with automated information services, digital messaging and coverage mapping.
