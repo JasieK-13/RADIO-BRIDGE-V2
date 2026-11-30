@@ -63,7 +63,7 @@ def main():
                 except Exception:
                     logging.warning("Browser could not open; use the printed URL.")
     Server(uvicorn.Config(create_app(directory, net_port=args.net_port, net_bind=net_bind, udp_path=args.udp_path,
-               wan_direct=args.wan_direct or not args.no_upnp, stun=not args.no_stun, stun_host=args.stun_host, stun_port=args.stun_port or None), host="127.0.0.1", port=args.port, access_log=False)).run()
+               wan_direct=args.wan_direct or not args.no_upnp, stun=not args.no_stun, stun_host=args.stun_host, stun_port=args.stun_port or None), host="127.0.0.1", port=args.port, access_log=False, ws_max_size=4096, ws_max_queue=8)).run()
 
 if __name__ == "__main__":
     main()
