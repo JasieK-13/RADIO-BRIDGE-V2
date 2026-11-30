@@ -185,3 +185,7 @@ Live check: a local client dialled the hub and reported `observed {ip: 127.0.0.1
 - Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,254,443 bytes), SHA-256 `5a6ed4ee9e7a50cdc7c0c9c3a253745c4826b6b304ccb1fd5027475743a81c04`
 - Linux one-file binary: `radio-bridge` (26,468,704 bytes), SHA-256 `0713b3d43e5e34852e5be8655de2edc66551f60b122e8578e38a22f00cd1f696`
 Checksums on the LAN page regenerated. Protocol remains v2; relay, advertisement, observed address and direct-endpoint publishing are included.
+
+**Reachable stations by default (owner request 2026-11-30):** the hub should be the fallback for stations that cannot be reached, while reachable stations link directly. UPnP mapping is now attempted by default on a LAN bind (`--no-upnp` to opt out, `--wan-direct` to force). Mapped stations publish their endpoint, the hub advertises it and peers auto-dial, so the mesh forms without router changes on the receiving side. A failed mapping leaves the station dial-only and the relay still works.
+
+**Multi-hop relay (owner request 2026-11-30):** "make sure the network is intact and can relay others regardless of whether the hub is online". Relaying already lived in every station, not just the hub; it was limited to one hop. It now forwards up to 3 hops with a per-station seen-id guard against loops, so a message can cross A-B-C-D when the direct links exist, with or without the original hub. Stations with no path simply drop the frame and record a NETWORK event; nothing is queued for later.

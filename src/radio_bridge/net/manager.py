@@ -40,6 +40,7 @@ from .link import (
     LinkClosed,
 )
 from .protocol import (
+    MAX_RELAY_HOPS,
     PROTOCOL_VERSION,
     ProtocolError,
     auth_payload,
@@ -92,6 +93,7 @@ class LinkManager:
         self._stun_server = (STUN_DEFAULT_HOST, STUN_DEFAULT_PORT)
         self._via = {}  # peer_id -> stations advertised by that peer
         self._public = {}  # peer_id -> (ip, port) published in HELLO
+        self._relayed = set()  # msg_id seen while relaying (loop guard)
         self._observed = None  # public address the peer/hub sees for us
         self._status_cache = {"state": "Disabled", "port": None,
                               "local_fingerprint": None, "peers": []}
@@ -354,9 +356,17 @@ class LinkManager:
 
     def _relay_message(self, link, destination, message):
         """Forward one hop to a directly connected station (never loops)."""
-        if int(message.get("hops", 0)) >= 1:
+        hops = int(message.get("hops", 0))
+        if hops >= MAX_RELAY_HOPS:
             self._event("NETWORK", "Relay dropped: hop limit reached (%s)" % destination)
             return
+        msg_id = message.get("msg_id")
+        if msg_id:
+            if msg_id in self._relayed:
+                return
+            self._relayed.add(msg_id)
+            if len(self._relayed) > 256:
+                self._relayed.pop()
         target = next((candidate for candidate in self.links.values()
                        if candidate.remote_id == destination and candidate is not link),
                       None)
@@ -365,7 +375,7 @@ class LinkManager:
             return
         target.send({"type": "MSG", "session": target.session,
                      "msg_id": message["msg_id"], "body": message["body"],
-                     "to": destination, "hops": 1,
+                     "to": destination, "hops": hops + 1,
                      "origin": link.remote_id or "",
                      "origin_name": link.remote_name or link.remote_id or "?"})
         self._event("NETWORK", "Relayed message from %s to %s" % (

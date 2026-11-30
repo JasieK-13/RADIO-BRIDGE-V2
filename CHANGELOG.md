@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-30 — Multi-hop relay with loop guard (feature/network-net1, not merged)
+- Relaying is not hub-only: any station forwards a message addressed to a station it has a link to, up to 3 hops (`MAX_RELAY_HOPS`). Each station remembers recently relayed message ids, so a frame cannot loop when links form a ring.
+- Protocol validation accepts hop counts up to the limit; `hops` still starts at 0 on the origin.
+- Tests: 92 passed, including hop-limit validation at the boundary.
+
+## 2026-11-30 — Reachable-by-default stations (feature/network-net1, not merged)
+- UPnP mapping is attempted by default when the listener binds a LAN address; `--no-upnp` opts out, `--wan-direct` forces it. Reachable stations publish their endpoint, the hub advertises it, and peers auto-dial them, so direct links form without router configuration on the other side.
+- Failure is non-fatal: without an IGD the station stays dial-only and the hub relay carries its messages.
+- Security note: a non-loopback listener is now exposed on the LAN router by default; operators who do not want that must pass `--no-upnp`.
+
 ## 2026-11-30 — Protocol v2: hub relay and station advertisement (CR-20261130-relay-advertise, feature/network-net1, not merged)
 - New `STATIONS` frame: a hub advertises the other stations it can reach, sent whenever a link is established or lost (max 20 entries).
 - `MSG` gained optional `to`, `hops`, `origin` and `origin_name`; a hub forwards one hop to the addressed station and refuses to forward again, so relay cannot loop. The receiver records the true origin and marks the transport `peer relay (test)`.

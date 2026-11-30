@@ -19,6 +19,7 @@ MAX_STATION_ID_CHARS = 32
 MAX_CAPS = 8
 MAX_CAP_CHARS = 16
 MAX_CERT_PEM_CHARS = 8192
+MAX_RELAY_HOPS = 3
 MAX_STATIONS_ADVERTISED = 20
 MAX_MESSAGES_PER_WINDOW = 40
 RATE_WINDOW_SECONDS = 10.0
@@ -189,7 +190,7 @@ def validate(message):
                     or not to.isprintable()):
                 return "invalid destination"
         hops = message.get("hops", 0)
-        if isinstance(hops, bool) or not isinstance(hops, int) or not 0 <= hops <= 1:
+        if isinstance(hops, bool) or not isinstance(hops, int) or not 0 <= hops <= MAX_RELAY_HOPS:
             return "invalid hop count"
         origin = message.get("origin")
         if origin is not None:

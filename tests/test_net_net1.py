@@ -575,7 +575,8 @@ def test_protocol_stations_and_relay_fields():
     relay = {"type": "MSG", "seq": 1, "session": "s", "msg_id": "a" * 32,
              "body": "hi", "to": "LOCAL-2", "hops": 0}
     assert protocol.validate(relay) is None
-    assert protocol.validate(dict(relay, hops=2)) == "invalid hop count"
+    assert protocol.validate(dict(relay, hops=protocol.MAX_RELAY_HOPS)) is None
+    assert protocol.validate(dict(relay, hops=protocol.MAX_RELAY_HOPS + 1)) == "invalid hop count"
     assert protocol.validate(dict(relay, to="")) == "invalid destination"
 
 

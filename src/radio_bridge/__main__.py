@@ -15,7 +15,9 @@ def main():
     parser.add_argument("--net-bind", default="127.0.0.1",
                         help="control listener address (loopback or private LAN/overlay only)")
     parser.add_argument("--wan-direct", action="store_true",
-                        help="opt in to WAN direct: UPnP mapping of the TCP control port")
+                        help="force a UPnP mapping (now attempted by default on a LAN bind)")
+    parser.add_argument("--no-upnp", action="store_true",
+                        help="do not attempt a UPnP mapping; this station only dials out")
     parser.add_argument("--allow-public-peers", action="store_true",
                         help="no-op in development builds: public peers are always allowed")
     parser.add_argument("--stun-host", default=None,
@@ -46,8 +48,8 @@ def main():
         if not args.no_stun:
             logging.info("STUN lookup on startup: %s:%s",
                          args.stun_host or "stun.l.google.com", args.stun_port or 19302)
-    if args.wan_direct:
-        logging.info("WAN direct enabled: UPnP mapping (opt-in)")
+    if args.wan_direct or not args.no_upnp:
+        logging.info("UPnP mapping attempted (opt out with --no-upnp)")
     url = f"http://127.0.0.1:{args.port}/"
     print(f"Open {url} — Ctrl+C stops the server.")
     class Server(uvicorn.Server):
@@ -58,7 +60,8 @@ def main():
                     webbrowser.open(url)
                 except Exception:
                     logging.warning("Browser could not open; use the printed URL.")
-    Server(uvicorn.Config(create_app(directory, net_port=args.net_port, net_bind=net_bind, wan_direct=args.wan_direct, stun=not args.no_stun, stun_host=args.stun_host, stun_port=args.stun_port or None), host="127.0.0.1", port=args.port, access_log=False)).run()
+    Server(uvicorn.Config(create_app(directory, net_port=args.net_port, net_bind=net_bind,
+               wan_direct=args.wan_direct or not args.no_upnp, stun=not args.no_stun, stun_host=args.stun_host, stun_port=args.stun_port or None), host="127.0.0.1", port=args.port, access_log=False)).run()
 
 if __name__ == "__main__":
     main()

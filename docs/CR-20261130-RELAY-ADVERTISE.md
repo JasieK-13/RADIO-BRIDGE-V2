@@ -55,3 +55,13 @@ keeps the trust model: both clients remain pinned to the hub.
 Set `PROTOCOL_VERSION` back to 1, drop the `STATIONS` handler and the relay
 branch in `LinkManager.on_peer_message`; clients then behave exactly as before.
 No schema migration is required.
+
+## Follow-up: reachable stations are the default
+Owner reasoning: the hub is for stations that cannot be reached; stations that
+*can* be reached should form direct links with each other. The UPnP mapping is
+therefore attempted by default when the listener binds a LAN address;
+`--no-upnp` opts out and keeps a dial-only station. `--wan-direct` remains as a
+forced alias. A mapped station publishes its endpoint, the hub advertises it, and
+every other station auto-adds and dials it, so the mesh grows without router
+configuration on the receiving side. If the mapping fails (no IGD, CGNAT) the
+station simply stays a dial-only client and the hub relay carries its traffic.
