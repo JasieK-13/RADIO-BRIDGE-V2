@@ -34,6 +34,18 @@ The installer adds `/usr/bin/radio-bridge` plus two application-menu entries
 ("Radio Bridge V2" for UI-only, "Radio Bridge V2 (LAN trial)" with the peer
 listener on port 8766); data and keys are still created per user at runtime.
 
+## AppImage
+
+```sh
+docker run --rm -v "D:/documents/DMR-BRIGE:/src" -w /src ubuntu:22.04 \
+  sh /src/packaging/linux/build-appimage.sh
+```
+
+Produces `dist/lan/radio-bridge-0.1.0-x86_64.AppImage` (one portable file,
+icon + desktop entry from `packaging/linux/radio-bridge.png`). Smoke-tested in
+a container with `APPIMAGE_EXTRACT_AND_RUN=1`. Some distributions need
+`libfuse2`; without it run with `--appimage-extract-and-run`.
+
 The script installs dependencies, builds with PyInstaller (`--onefile`),
 runs a local smoke test (`--port 8795 --net-port 8796`, status endpoint) and
 leaves the binary at `dist/radio-bridge`.
