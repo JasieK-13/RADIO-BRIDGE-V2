@@ -1,73 +1,76 @@
 # Networking stack plan — V0.4 Internet communication
 
-Date: 2026-11-30 (amended 2026-11-30 per owner request — see §14 change records).
+Date: 2026-11-30 (amended 2026-11-30 per owner requests — see §15 change records).
 Status: **proposed design — nothing implemented, no code on this branch.**
 Branch: feature/network-plan. Issue: #3. Master IDs: N01, N02, G04 (V0.4). Depends on V0.3 audio (A01/A02, issue #10, owned by the other contributor — interfaces only, no duplication).
 
 ## Purpose
 
-Connect Radio Bridge V2 gateways **directly to each other (P2P)** over private, TLS-encrypted links so decoded voice, call state and later text/GPS events flow between stations. Nodes may exchange peer contact details with consent, traverse home NATs with UPnP where available, and fall back to relay or overlay paths where NAT traversal is impossible (mobile/CGNAT). All firewalling is default-deny. This plan defines the stack, protocols, module boundaries, fail-safe rules and staged acceptance path. It follows ADR-001 and MASTER-PLAN V0.4; the P2P/UPnP/peer-exchange direction is an owner-approved amendment recorded in §14.
+Connect Radio Bridge V2 gateways **directly to each other (P2P)** over private, TLS-encrypted links so decoded voice, call state and later text/GPS events flow between stations. Nodes may advertise themselves on an optional discovery server, exchange peer contact details with consent, traverse home NATs with UPnP where available, and fall back to relay or overlay paths where NAT traversal is impossible (mobile/CGNAT). Relaying others is **double-consent opt-in only**, and data-saving profiles bound what a metered node will accept. All firewalling is default-deny. This plan follows ADR-001 and MASTER-PLAN V0.4; the P2P/UPnP/peer-exchange direction is an owner-approved amendment recorded in §15.
 
 ## Requirement trace
 
 | Master ID | Requirement | Where this plan covers it |
 |---|---|---|
 | N01 | Two simulated nodes, stable station identities + capabilities; authenticated peer transport; explicit routing | Identity + capabilities (§2), transport (§3), control plane (§4) |
-| N01 | Prove transport choice before committing | NET-2 media proof with measurements (§11) |
-| N02 | Half-duplex arbitration, no feedback loops, queue/expiry/dedup, heartbeat, offline status, reconnect; **no automatic PTT resumption** | Floor control (§7), link health (§8) |
-| G04 | Bidirectional audio between two computers/virtual nodes, no physical TX, outage/failure tests | NET-4 end-to-end gate (§11) |
-| ADR-001 | GStreamer RTP/Opus media; separate reliable control/events; explicit call lifecycle; bounded queues; stale-packet rejection; LAN first, Tailscale later | §3, §4, §5, §6, §7 |
-| AGENTS | RF disabled; fail-closed TX; no blind replay or auto PTT after reconnect; loopback API stays local-only; no secrets committed | §9, §13 |
+| N01 | Prove transport choice before committing | NET-2 media proof with measurements (§12) |
+| N02 | Half-duplex arbitration, no feedback loops, queue/expiry/dedup, heartbeat, offline status, reconnect; **no automatic PTT resumption** | Floor control (§8), link health (§9) |
+| G04 | Bidirectional audio between two computers/virtual nodes, no physical TX, outage/failure tests | NET-4 end-to-end gate (§12) |
+| ADR-001 | GStreamer RTP/Opus media; separate reliable control/events; explicit call lifecycle; bounded queues; stale-packet rejection; LAN first, Tailscale later | §3, §4, §5, §6, §8 |
+| AGENTS | RF disabled; fail-closed TX; no blind replay or auto PTT after reconnect; loopback API stays local-only; no secrets committed | §10, §14 |
 
 ## 1. Design principles
 
-- **Peer-to-peer by default.** Gateways connect directly; no central server is required for operation. A relay or overlay is used only when a direct path is impossible.
-- **Real-time media, reliable control.** Audio is RTP/Opus UDP with a jitter buffer — late packets are dropped, never replayed. Control/events are reliable, ordered, bounded JSON over TLS. Never mixed.
-- **TLS everywhere.** Control channel is TLS with runtime-generated certificates pinned by fingerprint. Media is SRTP keyed from the control session (§5). No plaintext traffic between nodes.
-- **Consent-based discovery.** Peers are operator-configured. Peer exchange (sharing peer contact details) happens only for peers explicitly marked shareable — never automatic, never for third parties.
-- **Fail-closed.** Any disconnect, timeout, duplicate or unknown message resets call state to IDLE. Reconnect never resumes PTT automatically — a fresh explicit floor request is required.
-- **£0.** GStreamer, Python stdlib TLS/sockets, free NAT tools (miniupnpc/natpmp candidates — decided in NET-1 spike), Tailscale personal plan only as an optional overlay fallback (subject to its terms).
-- **No custom codec or raw public UDP.** Opus via established GStreamer elements; SRTP via GStreamer's srtp elements; all endpoints private or relayed with consent.
-- **Runtime-generated secrets only.** Link secrets, certificates and keys are generated at runtime in the local data directory (gitignored). The repository contains no credentials.
+- **Peer-to-peer by default.** Gateways connect directly; no central server is required for operation. An optional advertising server aids discovery and hole punching; a relay or overlay is used only when a direct path is impossible.
+- **Consent everywhere.** Advertising registration, peer exchange, relaying and being relayed are each explicitly opted in. Nothing is shared or carried automatically.
+- **Data saving is a first-class mode.** Metered/mobile nodes can limit peer counts, disable relay service and discovery traffic, and reduce media bitrate.
+- **Real-time media, reliable control.** Audio is RTP/Opus UDP with a jitter buffer — late packets dropped, never replayed. Control/events are reliable, ordered, bounded JSON over TLS.
+- **TLS everywhere.** Control channel TLS with runtime certificates pinned by fingerprint; media SRTP keyed from the control session.
+- **Fail-closed.** Any disconnect, timeout, duplicate or unknown message resets call state to IDLE. Reconnect never resumes PTT automatically.
+- **£0.** GStreamer, Python stdlib TLS/sockets, free NAT tools (miniupnpc/natpmp candidates), self-hosted discovery server, Tailscale personal plan only as optional overlay fallback.
+- **No custom codec or raw public UDP.** Opus via GStreamer elements; SRTP via GStreamer srtp elements.
+- **Runtime-generated secrets only.** Secrets, certificates and keys are generated at runtime in the local data directory (gitignored).
 
-## 2. Station identity and capabilities (N01)
+## 2. Station identity, capabilities and profiles (N01)
 
-Each node has a persistent runtime identity (`LOCAL-xxxxxx`, SQLite). Extend the snapshot with:
+Persistent runtime identity (`LOCAL-xxxxxx`, SQLite). Snapshot extension:
 
-- `capabilities`: `["voice_tx", "voice_rx", "messages", "gps_rx", "relay", "port_forward"]` — honest flags; `voice_tx` stays a capability only until V0.5 authorizes physical output.
+- `capabilities`: `["voice_tx", "voice_rx", "messages", "gps_rx", "relay", "advertise", "port_forward"]` — honest flags; `voice_tx` stays a capability only until V0.5 authorizes physical output.
 - `protocol_version`: checked at HELLO; mismatch → link refused with a clear status.
-- Peer entries: `{id, name, address, port, fingerprint, status, last_seen, capabilities, shareable, via_relay}` in the existing Network panel and editable in Settings (same add/remove pattern as stations — M01 precedent).
+- **`profile`**: `"default" | "data_saver" | "mobile"` (§7). Affects limits and defaults; individual limits overridable in Settings.
+- Peer entries: `{id, name, address, port, fingerprint, status, last_seen, capabilities, shareable, via_relay}` in the Network panel and Settings (add/remove pattern as in M01).
 
 Implementation: `src/radio_bridge/net/identity.py`.
 
 ## 3. Transport — P2P with NAT traversal (N01)
 
 ### 3.1 Topology
-Point-to-point links between configured peers. A node may also act as a **relay** (explicit capability, operator-consented) for peers that cannot connect directly. No mesh forwarding of voice in v1 — relaying is hop-by-hop with the relay terminating and re-originating the control/floor session.
+Point-to-point links between configured peers. A node may act as a **relay** (explicit capability, operator-consented) for peers that cannot connect directly. No mesh forwarding of voice in v1 — relaying is hop-by-hop with the relay terminating and re-originating the control/floor session.
 
 ### 3.2 Reachability ladder (per link, tried in order)
 1. **Direct / public or LAN** — connect straight to the peer's configured address.
-2. **UPnP IGD** — if the node's own inbound port is closed, request a port mapping (dynamic port, lease renewal, clean removal on shutdown). Optional per node: some networks disable UPnP deliberately; it is an operator toggle, off until needed. Candidate: miniupnpc bindings (free; license check before vendoring).
-3. **NAT-PMP / PCP** — cleaner alternative to UPnP where the gateway supports it; tried automatically after UPnP fails (same opt-in toggle). Candidate: natpmp bindings.
-4. **Manual port forward** — operator configures the router; status shows whether the port is reachable (self-check via the peer's answer or a reachability probe through the relay).
-5. **Relay fallback** — a configured reachable peer with `relay` capability carries this node's control + media. Explicitly consented; latency penalty measured and shown.
-6. **Overlay fallback** — Tailscale (or direct WireGuard) as last resort for CGNAT/mobile sites; same app code, different addressing. Evaluated only when WAN testing requires it (ADR-001).
+2. **Hole punching** — when both peers are behind NAT and reachable via an advertising server or a mutual peer, attempt UDP hole punching (simultaneous probes to each other's observed public endpoints). Successful only against full-cone/restricted NAT; outcome reported, never assumed.
+3. **UPnP IGD** — node-side inbound port mapping (dynamic port, lease renewal, clean removal on shutdown). Opt-in toggle, off until needed. Candidate: miniupnpc bindings (free; license check before vendoring).
+4. **NAT-PMP / PCP** — cleaner alternative where the gateway supports it; tried automatically when the toggle is on.
+5. **Manual port forward** — operator configures the router; reachability self-check shown in UI.
+6. **Relay fallback** — a configured reachable peer with `relay` capability carries control + media (§7 rules). Latency penalty measured and shown.
+7. **Overlay fallback** — Tailscale (or direct WireGuard) as last resort for CGNAT/mobile sites; same app code, different addressing.
 
 ### 3.3 CGNAT reality
-Mobile (cellular) connections are typically behind carrier-grade NAT: no UPnP, no NAT-PMP, no inbound ports at all. For vehicle stations, relay or overlay is not optional — the plan treats relay/overlay as first-class, not afterthoughts.
+Mobile connections are typically behind carrier-grade NAT: no UPnP, no NAT-PMP, no inbound ports. For vehicle stations, relay or overlay is first-class, not an afterthought.
 
 ### 3.4 Implementation notes
 - TCP control + UDP media, single-threaded selector loop per node.
 - Port mapping lifecycle: acquire → renew (before expiry) → release on shutdown/crash best-effort.
-- Reachability state per peer: DIRECT / UPNP / RELAY / OFFLINE, shown in the UI.
+- Reachability state per peer: DIRECT / HOLEPUNCH / UPNP / RELAY / OFFLINE, shown in the UI.
 - Two simulated nodes on one PC (separate data dirs, ports) remain the primary test harness.
 
-Implementation: `net/transport.py`, `net/nat.py` (mapping + status).
+Implementation: `net/transport.py`, `net/nat.py` (mapping, hole-punch probing, status).
 
 ## 4. Control plane — TLS (N01)
 
 - Reliable, ordered, bounded JSON over TLS (runtime self-signed certs, fingerprints pinned in peer config; operator verifies on add — SSH-style).
-- **Message types:** `HELLO`/`HELLO_ACK` (identity, caps, protocol version, port-mapping info), `PING`/`PONG`, `PEX_OFFER`/`PEX_ACK` (§6), `CALL_OFFER`/`CALL_ANSWER`/`CALL_BYE` (floor), `MSG` (D02), `GPS` (M03), `ERROR`.
+- **Message types:** `HELLO`/`HELLO_ACK`, `PING`/`PONG`, `PEX_OFFER`/`PEX_ACK` (§6), `ADVERTISE`/`LOOKUP` (to discovery server, §6b), `CALL_OFFER`/`CALL_ANSWER`/`CALL_BYE` (§8), `MSG` (D02), `GPS` (M03), `ERROR`.
 - Bounds: max 64 KiB; bounded queues (drop-oldest for non-critical); per-message sequence numbers for dedup/ordering.
 - 4-byte big-endian length + UTF-8 JSON framing.
 
@@ -77,27 +80,54 @@ Implementation: `net/protocol.py`.
 
 - **TX:** appsrc (PCM) → audioconvert → opusenc → rtpopuspay → srtpenc → udpsink.
 - **RX:** udpsrc → srtpdec → rtpjitterbuffer → rtpopusdepay → opusdec → audioconvert → appsink.
-- **Keying:** SRTP master keys are derived from the TLS control session (per-call random keys exchanged inside the encrypted CALL_ANSWER), never sent in the clear, never reused across calls.
-- Parameters (proposed, measured before commit): Opus mono 48 kHz input, 20 ms frames, 16–24 kbps, jitter buffer 60–120 ms.
+- **Keying:** SRTP master keys derived from the TLS control session (per-call random keys inside the encrypted CALL_ANSWER), never in the clear, never reused.
+- Parameters (proposed, measured before commit): Opus mono 48 kHz input, 20 ms frames, 16–24 kbps default; **data-saver profile uses 12 kbps** and may raise jitter buffer to 120 ms.
 - Stale-packet rejection: rtpjitterbuffer + appsink age check; bounded real-time behaviour only.
 - No RF in V0.4 — endpoints are speakers/headphones, synthetic PCM and files.
 
 Implementation: `net/media.py` (adapter + mockable interface).
 
-## 6. Peer exchange — consent-based (owner amendment)
+## 6. Peer exchange — consent-based
 
 Nodes may share peer contact details so new stations join a group without manual entry everywhere.
 
 - A peer record is shared **only if its `shareable` flag is set** by the operator who added it.
 - Shared records contain: id, name, address, port, fingerprint, capabilities. No secrets, no traffic.
-- Records are signed by the introducing node and validated on receipt; stale/duplicate records deduped by id + updated_at.
-- Received records land in a **pending list** — the operator reviews and accepts/rejects each one (no auto-trust, no auto-connection).
-- Rate-limited (max N records per window), bounded storage.
-- This is contact discovery only — **no third-party traffic relay without explicit relay consent.**
+- Records signed by the introducing node, validated on receipt; deduped by id + updated_at.
+- Received records land in a **pending list** — operator reviews and accepts/rejects each one (no auto-trust, no auto-connection).
+- Rate-limited (max N records per window), bounded storage; **disabled entirely in data-saver mode** (both sending and receiving).
+- Contact discovery only — **no third-party traffic relay without explicit relay consent.**
 
 Implementation: `net/pex.py`.
 
-## 7. Floor control — half-duplex arbitration (N02)
+## 6b. Advertising server — optional discovery + hole-punch rendezvous (owner amendment)
+
+An optional, self-hostable directory service so peers can find each other and coordinate hole punching without manual address exchange. P2P remains the default; the server is convenience, not infrastructure.
+
+- **What it stores (registration opt-in):** station id, display name, capabilities, contact info (address/port or relay path), fingerprint, last-seen. **No location unless explicitly consented**, no audio, no message content.
+- **Server modes:** runs inside the same Python app (`--directory` mode) on any £0 box with a public address (home PC with public IP or free-tier VM), or an existing node may enable `advertise` + `directory` capabilities.
+- **Server never relays media.** It stays rendezvous-only so its bandwidth and liability stay minimal (data-saving friendly).
+- **Hole-punch coordination:** two NAT'd peers that both registered request a punch session; the server exchanges their observed public endpoints (UDP echo probes) and both sides send simultaneous packets. Outcome measured and reported; if it fails the ladder falls to UPnP/relay/overlay.
+- **Privacy/limits:** registration is per-node opt-in; contacts are encrypted at rest on the server with a key the operator provides; lookup rate-limited; server logs contain no location or content; TLS everywhere between node and server.
+- **Trust:** the server only helps peers meet — it is not trusted with keys (fingerprints verified directly between peers), so a compromised directory cannot impersonate stations.
+
+Implementation: `net/directory.py` (server + client mode, shared message schema).
+
+## 7. Data saving and connection limits (owner amendment)
+
+Metered/mobile nodes must be able to bound what the network costs them.
+
+- **Profile presets** (Settings → Network):
+  - `default`: normal limits.
+  - `data_saver`: max 2 concurrent peers, no relay service, no advertising registration, no PEX send/receive, Opus 12 kbps, heartbeat every 30 s, no automatic reconnection beyond manual retries, directory lookups disabled.
+  - `mobile`: data-saver defaults plus overlay/relay preference for CGNAT.
+- **Per-node limits** (individually overridable): max P2P peers, relay service on/off, max relayed peers (default 2), relay allowlist (only these station ids may use me as relay), advertise on/off, PEX on/off.
+- **Call duration guard:** relayed sessions have a duration cap (default 30 min) to bound relay operator cost; renewal explicit.
+- Limits are enforced locally and advertised in HELLO so peers see why a connection is refused.
+
+Implementation: `net/limits.py` (profile resolution + enforcement helpers).
+
+## 8. Floor control — half-duplex arbitration (N02)
 
 Explicit lifecycle, one logical talker:
 
@@ -113,73 +143,88 @@ IDLE --CALL_OFFER--> OFFERED --CALL_ANSWER--> ACTIVE --CALL_BYE--> IDLE
 
 Implementation: `net/floor.py` (pure reducer, unit-testable).
 
-## 8. Link health and reconnect (N02)
+## 8b. Relay — opt-in on both ends (owner amendment)
 
-- `PING` every 5 s; OFFLINE after 3 misses (~15 s); UI shows last-seen age and path (direct/upnp/relay).
+Relaying a peer who cannot reach anyone directly (no UPnP, no hole punch, CGNAT) is allowed **only with double consent**:
+
+- **Relay node consent:** operator enables `relay` capability, sets max relayed peers and an allowlist, sees each relayed session's status and usage in the UI, can revoke live.
+- **Relayed node consent:** the operator of the stranded node explicitly selects a specific relay peer from their configured list (or one offered by the directory); being relayed is never automatic.
+- **Session rules:** relayed control + media are re-originated by the relay (fresh session tags); the relay does not decode audio content but must pass SRTP payloads — media remains end-to-end encrypted between the two stations, the relay cannot listen in (media keys are per-call, end-to-end, exchanged inside the TLS control session).
+- **Data saving on relays:** relayed sessions count against the relay node's limits; duration cap applies; relays may refuse with a clear `ERROR` (reason surfaced in UI).
+- **No chained relays in v1** — one hop only.
+
+Implementation: `net/relay.py`.
+
+## 9. Link health and reconnect (N02)
+
+- `PING` every 5 s (30 s in data-saver); OFFLINE after 3 misses; UI shows last-seen age and path (direct/holepunch/upnp/relay).
 - Reconnect: exponential backoff (2 s → 60 s, jittered); re-HELLO on reconnect; floor resets to IDLE.
 - **No automatic PTT resumption ever.**
 - Relay path health shown separately (relay reachability = link health for relayed peers).
 
 Implementation: `net/link.py`.
 
-## 9. Firewall defence (owner amendment)
+## 10. Firewall defence
 
 The node is internet-facing at least on its control port, so:
 
-- **Default-deny inbound:** only the configured control port (TCP/TLS) and media port (UDP/SRTP) are open; media packets are dropped unless a call session exists (anti-amplification).
+- **Default-deny inbound:** only the configured control port (TCP/TLS) and media port (UDP/SRTP) are open; media packets dropped unless a call session exists (anti-amplification).
 - **TLS pinning:** unknown fingerprints rejected at handshake; failed handshakes rate-limited; repeated failures → temporary ban (backoff).
 - **Message hardening:** strict schema validation, size/rate limits, sequence checks — malformed or out-of-order control frames never touch app state.
-- **Connection limits:** max concurrent peer connections; half-open connection timeout.
+- **Connection limits:** max concurrent peer connections (data-saver caps lower); half-open connection timeout.
 - **No admin exposure:** the loopback dashboard stays localhost-only; networking never reuses it.
-- **UPnP hygiene:** port mappings are narrow (single UDP + single TCP port), leased with renewal, removed on shutdown; UPnP is an opt-in toggle with a visible status (many operators rightly distrust it — NAT-PMP/PCP preferred where available).
+- **UPnP hygiene:** narrow mappings (single UDP + single TCP port), lease renewal, removal on shutdown; opt-in toggle with visible status; NAT-PMP/PCP preferred where available.
 - Optional OS-firewall guidance documented for Windows/Linux (rules for the two ports only).
 
-## 10. Interface to the audio pipeline (V0.3, other contributor — do not duplicate)
+## 11. Interface to the audio pipeline (V0.3, other contributor — do not duplicate)
 
 - **`AudioSource`** — emits `(frame_bytes, seq, timestamp)` PCM frames; network TX subscribes.
 - **`AudioSink`** — accepts decoded PCM frames; network RX feeds it.
 - **`NetworkProvider`** — audio pipeline never imports networking; gateway wires source → network → sink; both sides testable independently with mocks.
 - Shared-file coordination: only `core/state.py` (peer list in snapshot) is shared — coordinate before editing, as with the map work.
 
-## 11. Staged implementation and gates (all synthetic, RF disabled)
+## 12. Staged implementation and gates (all synthetic, RF disabled)
 
 | Stage | Scope | Exit evidence |
 |---|---|---|
-| **NET-1** | Link manager + protocol: peer settings, runtime secrets/certs, TLS handshake + pinning, HELLO/CAPS/PING, heartbeat, reconnect, peer status in snapshot/UI. NAT spike: UPnP/NAT-PMP mapping acquire/renew/release on a test router (or mocked). | Unit tests (protocol, framing, pinning, dedup) + two-process tests (handshake, caps, timeout, backoff, re-HELLO); NAT mapping lifecycle test. |
-| **NET-2** | Media transport proof: SRTP/RTP/Opus between two local instances with synthetic PCM (A01 fixture). | Measured latency/jitter/loss; stale-packet rejection; silence handling; clean start/stop. |
+| **NET-1** | Link manager + protocol: peer settings, runtime secrets/certs, TLS handshake + pinning, HELLO/CAPS/PING, heartbeat, reconnect, peer status in snapshot/UI. NAT spike: UPnP/NAT-PMP mapping lifecycle (test router or mock); profile/limit enforcement. | Unit tests (protocol, framing, pinning, dedup, limits) + two-process tests (handshake, caps, timeout, backoff, re-HELLO, data-saver refusals). |
+| **NET-2** | Media transport proof: SRTP/RTP/Opus between two local instances with synthetic PCM (A01 fixture); 12 kbps data-saver path. | Measured latency/jitter/loss; stale-packet rejection; silence handling; clean start/stop. |
 | **NET-3** | Floor control: offer/answer/bye, contention, mid-call disconnect → both sides IDLE, no auto-PTT. | State-machine unit tests + two-process contention/failure tests. |
-| **NET-4 (G04)** | End-to-end gate: two computers, synthetic voice both directions, outage/failover; relay path and (if warranted) overlay path exercised for the vehicle/CGNAT case. | Bidirectional audio proven; measurements recorded (latency, loss, recovery, relay penalty); no physical TX. |
+| **NET-4 (G04)** | End-to-end gate: two computers, synthetic voice both directions, outage/failover; relay path (double-consent flow, limits, duration cap) and, if warranted, overlay path for the vehicle/CGNAT case. Directory server optional test: register, lookup, hole-punch attempt reporting. | Bidirectional audio proven; measurements recorded (latency, loss, recovery, relay penalty); no physical TX. |
 
 Each stage: scoped commits, exact test commands/platform/results, changelog/journal entries, PR targeting develop, full regression before/after merge.
 
-## 12. UI impact (minor, within locked design)
+## 13. UI impact (minor, within locked design)
 
-- Network panel: live peer rows (name, status LED, path: direct/UPnP/relay, latency, last-seen).
-- Settings: Peers add/remove form (address, fingerprint acceptance, shareable toggle, relay toggle), UPnP opt-in with status.
-- No redesign; RF/TX safety indicators unchanged.
+- Network panel: live peer rows (name, status LED, path: direct/holepunch/UPnP/relay, latency, last-seen).
+- Settings → Network: Peers add/remove (address, fingerprint acceptance, shareable toggle), relay toggle + allowlist + max peers, advertise toggle, data-saver profile selector, UPnP opt-in with status.
+- Directory mode: status shown only when enabled; no redesign; RF/TX safety indicators unchanged.
 
-## 13. Security and privacy checklist
+## 14. Security and privacy checklist
 
 - No public endpoints beyond the two firewalled ports; default-deny everywhere else.
-- TLS pinned control channel; SRTP media keyed per call from the control session.
+- TLS pinned control channel; SRTP media keyed per call end-to-end — relays pass media without decrypting.
 - Secrets/certs generated at runtime in the local data dir; `.gitignore` excludes it; nothing secret committed.
-- Peer exchange is opt-in, signed, reviewed, rate-limited; no auto-trust, no third-party traffic relay without consent.
+- Peer exchange and advertising are opt-in, signed, reviewed, rate-limited; directory server stores no location/content and is not trusted with keys.
+- Relaying is double-consent with limits, allowlists and duration caps.
 - Logs contain no secrets, audio content or personal data.
 
-## 14. Change records
+## 15. Change records
 
-- **CR-20261130-p2p-nat-pex — status: approved (owner request 2026-11-30).** Amends the original §1/§3 plan: explicit-config-only becomes consent-based P2P with an optional peer-exchange mechanism; adds a NAT-traversal ladder (UPnP/NAT-PMP/manual/relay/overlay), SRTP media, and a firewall-hardening section. Master IDs affected: N01 (transport + discovery), N02 (relay path health). No master-plan scope deletion — relay/overlay were already candidates; the amendment makes their selection conditional and testable. Impact: additional module `net/nat.py`, `net/pex.py`, UI toggles; no RF or budget change. Rollback: the original explicit-config TCP/TLS plan remains fully contained in §3.1/§4 and can be restored by removing the NAT/PEX modules. Implementation: this document; code begins in NET-1 spike.
+- **CR-20261130-p2p-nat-pex — status: approved (owner request 2026-11-30).** Amends the original §1/§3 plan: explicit-config-only becomes consent-based P2P with optional peer exchange; adds NAT-traversal ladder (hole punch/UPnP/NAT-PMP/manual/relay/overlay), SRTP media, firewall-hardening section. Master IDs affected: N01, N02. Rollback: original explicit-config TCP/TLS plan remains contained in §3.1/§4.
+- **CR-20261130-advertising-relay-datasaver — status: approved (owner request 2026-11-30).** Adds the optional advertising/discovery server with hole-punch rendezvous (§6b), data-saving profiles and per-node connection limits (§7), and double-consent relaying with allowlists, caps and duration guards (§8b). Master IDs affected: N01 (discovery), N02 (relayed link health). No master-plan scope deletion; discovery remains optional and P2P remains the default path. Rollback: disable the new toggles — the ladder and relay fallback continue to work as before. Implementation: this document; code begins in NET-1/NET-4 spikes.
 - No other deviations from ADR-001 or MASTER-PLAN.
 
-## 15. Open decisions for the owner
+## 16. Open decisions for the owner
 
-1. Control-auth mechanism within TLS: self-signed + pinned fingerprints (recommended) vs certificate-authority setup — decided in NET-1 spike.
-2. Floor default: automatic on RX start (recommended for gateway mode); browser PTT later.
-3. UPnP default: off (recommended — opt-in per node); NAT-PMP/PCP tried first when enabled.
-4. Relay policy: which nodes may advertise `relay`, and whether relays log connections (recommend: explicit operator choice per node).
-5. Tailscale evaluation timing: only when a real WAN/CGNAT test happens (recommended), or earlier?
+1. Control-auth mechanism within TLS: self-signed + pinned fingerprints (recommended) vs CA setup — decided in NET-1 spike.
+2. Floor default: automatic on RX start (recommended); browser PTT later.
+3. UPnP default: off (recommended); NAT-PMP/PCP tried first when enabled.
+4. Relay default: off for both roles (recommended — double opt-in); allowlist default empty (only explicitly-added stations may be relayed).
+5. Advertising server hosting: which machine runs `--directory` mode (home PC with public IP, free-tier VM, or a node with `directory` capability)?
+6. Tailscale evaluation timing: only when a real WAN/CGNAT test happens (recommended), or earlier?
 
-## 16. Next steps
+## 17. Next steps
 
 1. Owner reviews this amended plan; implementation claim on issue #3 with a new `feature/network-net1` branch once V0.3 A01 (PCM contract) lands, to avoid duplicated interface work.
 2. No code on this branch beyond this document.
