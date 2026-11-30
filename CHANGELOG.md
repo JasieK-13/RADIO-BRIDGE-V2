@@ -5,6 +5,7 @@
 - Peer management actions (`add_peer`/`remove_peer`/`set_peer_enabled`/`verify_peer`) persisted in SQLite with loopback-only host validation; live peer status (connected/connecting/offline/refused, latency, last seen, remote station id) in the snapshot, the Station network panel, Settings → Network peers, and a NETWORK event filter. RF remains disabled; no media, NAT, discovery, relay or remote commands.
 - Locally: 73 tests passed (59 existing + 14 new — protocol bounds, pinning/signature tamper, peer validation, two-process connect/reconnect, version/fingerprint refusal, garbage and oversized input). Windows/Python 3.14.10; `node --check` not run locally (Node unavailable; CI covers all four JS files).
 - **Temporary test messaging** (CR-20261130-peer-text-smoke, owner-requested): text-only `MSG` frames over the authenticated link, connected peers only, inbox/outbox records with an explicit "test; no receipt" status, no retries or offline queueing. Not D02 — D02 remains unchecked. Tests extended (schema limits, A→B/B→A round-trip, offline refusal).
+- **UI**: dedicated **Server / Peers** tab (server state and control port, local TLS fingerprint with copy, peer list with verify/enable/remove, add-peer form, and a clear note listing planned-but-unimplemented network settings); the Station network panel links to it; Settings now shows station identity and network summary alongside the existing name/position/device-location settings.
 
 ## 0.1.0 — in development
 - Approved classic map-first UI, simulation provider and persistent backend provider.

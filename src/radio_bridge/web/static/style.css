@@ -57,3 +57,5 @@ details{border:1px solid #aaa69d;background:#e5e2da;min-width:0}summary{cursor:p
 
 /* Main toolbar and message console */
 nav{gap:5px;position:sticky;top:0;z-index:3;background:var(--bg);border-bottom:1px solid #aaa}nav button{border:1px solid #85857d;border-top-color:#fff;border-left-color:#fff;border-radius:2px;box-shadow:0 0 0 1px #a5a299 inset;background:linear-gradient(#faf9f5,#d6d3ca);font-weight:bold;padding:7px 13px}#messages{grid-column:1/-1;scroll-margin-top:55px}#extras details{scroll-margin-top:55px}#messages h3{font-size:12px;margin:12px 0 4px}#messages textarea,#messages select{font:inherit;background:white;color:#222;border:1px solid #888;padding:6px}#messages textarea{display:block;width:100%;resize:vertical}#messages .mini-list{height:120px}summary{background:#dedbd2;border-bottom:1px solid #aaa;font-size:13px}footer{font-size:11px}@media(max-width:680px){nav button{min-height:36px;flex:1}nav{position:static}#messages,#extras details{scroll-margin-top:10px}}
+/* Peer identity display */
+.fingerprint{word-break:break-all;font-family:ui-monospace,Consolas,"Courier New",monospace;font-size:11px;color:#333}
