@@ -10,7 +10,7 @@ import os
 import struct
 
 # Protocol version; env override exists only so tests can force a mismatch.
-PROTOCOL_VERSION = int(os.environ.get("RADIO_BRIDGE_NET_PROTOCOL", "1"))
+PROTOCOL_VERSION = int(os.environ.get("RADIO_BRIDGE_NET_PROTOCOL", "2"))
 
 MAX_FRAME_BYTES = 65536
 MAX_NAME_CHARS = 32
@@ -18,9 +18,11 @@ MAX_STATION_ID_CHARS = 32
 MAX_CAPS = 8
 MAX_CAP_CHARS = 16
 MAX_CERT_PEM_CHARS = 8192
+MAX_STATIONS_ADVERTISED = 20
 MAX_MESSAGES_PER_WINDOW = 40
 RATE_WINDOW_SECONDS = 10.0
-MESSAGE_TYPES = ("HELLO", "CHALLENGE", "AUTH", "HELLO_ACK", "PING", "PONG", "MSG", "ERROR")
+MESSAGE_TYPES = ("HELLO", "CHALLENGE", "AUTH", "HELLO_ACK", "PING", "PONG", "MSG",
+                 "STATIONS", "ERROR")
 ERROR_CODES = (
     "unknown_peer",
     "ambiguous_peer",
@@ -83,6 +85,7 @@ _SCHEMA = {
     "PING": {"session": str, "t_ms": (int, float)},
     "PONG": {"session": str, "t_ms": (int, float), "ping_seq": int},
     "MSG": {"session": str, "msg_id": str, "body": str},
+    "STATIONS": {"session": str, "stations": list},
     "ERROR": {"session": str, "code": str, "reason": str},
 }
 
@@ -154,6 +157,39 @@ def validate(message):
             int(message["msg_id"], 16)
         except ValueError:
             return "invalid message id"
+        # One-hop relay through a hub (CR-20261130-relay-advertise).
+        to = message.get("to")
+        if to is not None:
+            if (not isinstance(to, str) or not 1 <= len(to) <= MAX_STATION_ID_CHARS
+                    or not to.isprintable()):
+                return "invalid destination"
+        hops = message.get("hops", 0)
+        if isinstance(hops, bool) or not isinstance(hops, int) or not 0 <= hops <= 1:
+            return "invalid hop count"
+        origin = message.get("origin")
+        if origin is not None:
+            if (not isinstance(origin, str) or not 1 <= len(origin) <= MAX_STATION_ID_CHARS
+                    or not origin.isprintable()):
+                return "invalid origin"
+        origin_name = message.get("origin_name")
+        if origin_name is not None:
+            if (not isinstance(origin_name, str) or not 1 <= len(origin_name) <= MAX_NAME_CHARS
+                    or not origin_name.isprintable()):
+                return "invalid origin name"
+    if mtype == "STATIONS":
+        stations = message["stations"]
+        if len(stations) > MAX_STATIONS_ADVERTISED:
+            return "too many stations"
+        for entry in stations:
+            if not isinstance(entry, dict):
+                return "invalid station entry"
+            sid, name = entry.get("id"), entry.get("name")
+            if (not isinstance(sid, str) or not 1 <= len(sid) <= MAX_STATION_ID_CHARS
+                    or not sid.isprintable()):
+                return "invalid station id"
+            if (not isinstance(name, str) or not 1 <= len(name) <= MAX_NAME_CHARS
+                    or not name.isprintable()):
+                return "invalid station name"
     if mtype == "ERROR":
         if message["code"] not in ERROR_CODES:
             return "unknown error code"

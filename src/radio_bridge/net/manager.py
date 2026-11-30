@@ -90,6 +90,7 @@ class LinkManager:
         self._wan_renew_task = None
         self._stun_status = dict(STUN_DISABLED)
         self._stun_server = (STUN_DEFAULT_HOST, STUN_DEFAULT_PORT)
+        self._via = {}  # peer_id -> stations advertised by that peer
         self._status_cache = {"state": "Disabled", "port": None,
                               "local_fingerprint": None, "peers": []}
         self._cache_lock = threading.Lock()
@@ -345,39 +346,95 @@ class LinkManager:
                     else dict(DISABLED_STATUS),
                     "stun": dict(self._stun_status),
                     "discovered": self.discovery.snapshot(),
+                    "via": [dict(v) for v in cache.get("via", [])],
                     "peers": [dict(p) for p in cache["peers"]]}
+
+    def _relay_message(self, link, destination, message):
+        """Forward one hop to a directly connected station (never loops)."""
+        if int(message.get("hops", 0)) >= 1:
+            self._event("NETWORK", "Relay dropped: hop limit reached (%s)" % destination)
+            return
+        target = next((candidate for candidate in self.links.values()
+                       if candidate.remote_id == destination and candidate is not link),
+                      None)
+        if target is None:
+            self._event("NETWORK", "Relay dropped: %s is not connected here" % destination)
+            return
+        target.send({"type": "MSG", "session": target.session,
+                     "msg_id": message["msg_id"], "body": message["body"],
+                     "to": destination, "hops": 1,
+                     "origin": link.remote_id or "",
+                     "origin_name": link.remote_name or link.remote_id or "?"})
+        self._event("NETWORK", "Relayed message from %s to %s" % (
+            link.remote_id or "?", destination))
+
+    def on_stations(self, link, stations):
+        """Remember the stations a peer advertised as reachable through it."""
+        self._via[link.peer_id] = [dict(entry) for entry in stations
+                                   if entry.get("id") and entry.get("id") != self.station_id]
+        self._refresh()
+
+    def _advertise(self):
+        """Tell every link which other stations this hub can reach."""
+        entries = {}
+        for link in self.links.values():
+            if link.remote_id:
+                entries[link.remote_id] = {"id": link.remote_id,
+                                           "name": link.remote_name or link.remote_id}
+        for link in self.links.values():
+            stations = [entry for sid, entry in entries.items()
+                        if sid != link.remote_id and sid != self.station_id]
+            try:
+                link.send({"type": "STATIONS", "session": link.session,
+                           "stations": stations})
+            except Exception:  # pragma: no cover - never kill a link
+                log.exception("Station advertisement failed")
 
     # -- temporary test messaging (CR-20261130-peer-text-smoke) --------------
 
-    def send_peer_message(self, peer_id, body):
-        """Thread-safe queue of a test text MSG on an established link."""
+    def send_peer_message(self, peer_id, body, to=None):
+        """Thread-safe queue of a test text MSG on an established link.
+
+        ``to`` names a remote station id; the frame is then relayed one hop by
+        the receiving hub (CR-20261130-relay-advertise)."""
         if self._loop is None:
             return
         text = (body or "").strip()[:500]
         if not text:
             return
-        self._loop.call_soon_threadsafe(self._queue_message, peer_id, text)
+        self._loop.call_soon_threadsafe(self._queue_message, peer_id, text, to)
 
-    def _queue_message(self, peer_id, body):
+    def _queue_message(self, peer_id, body, to=None):
         link = self.links.get(peer_id)
         if link is None:
             log.info("Peer message dropped: %s is not connected", peer_id)
             return
-        link.send({"type": "MSG", "session": link.session,
-                   "msg_id": uuid.uuid4().hex, "body": body})
+        frame = {"type": "MSG", "session": link.session,
+                 "msg_id": uuid.uuid4().hex, "body": body}
+        if to:
+            frame["to"] = to
+            frame["hops"] = 0
+        link.send(frame)
 
     def on_peer_message(self, link, message):
-        """Store an inbound test message in the local inbox."""
+        """Relay an addressed message, or store it in the local inbox."""
+        destination = message.get("to")
+        if destination and destination != self.station_id:
+            self._relay_message(link, destination, message)
+            return
         body = (message.get("body") or "").strip()
         if not body:
             return
         peer = self.peers.get(link.peer_id, {})
-        sender = peer.get("name") or link.remote_name or link.remote_id
+        sender = (message.get("origin_name") or peer.get("name")
+                  or link.remote_name or link.remote_id)
+        from_id = message.get("origin") or link.remote_id
+        transport = "peer relay (test)" if message.get("origin") else "peer (test)"
         try:
             with self.store.connect() as db:
-                self.store.add(db, "messages", {"from": sender, "from_id": link.remote_id,
+                self.store.add(db, "messages", {"from": sender, "from_id": from_id,
                                                 "text": body[:500], "time": _utc_now(),
-                                                "transport": "peer (test)"})
+                                                "transport": transport})
         except Exception:  # pragma: no cover - never crash the link
             log.exception("Could not store peer message")
         self._event("NETWORK", "Peer message received from %s" % sender)
@@ -779,6 +836,7 @@ class LinkManager:
                          remote_version=link.remote_version)
         self._event("NETWORK", "Peer link established: %s (%s, protocol %s)" % (
             peer.get("name", "?"), link.remote_id, link.remote_version))
+        self._advertise()
         return link
 
     def on_link_closed(self, link):
@@ -786,6 +844,8 @@ class LinkManager:
         if self.links.get(link.peer_id) is not link:
             return  # replaced or already dropped
         self.links.pop(link.peer_id, None)
+        self._via.pop(link.peer_id, None)
+        self._advertise()
         peer = self.peers.get(link.peer_id)
         if not peer or not peer.get("enabled", True):
             self._set_status(link.peer_id, "disabled")
@@ -860,7 +920,17 @@ class LinkManager:
                 "local_fingerprint": self.identity[1] if self.identity else None,
                 "wan": wan_summary(),
                 "peers": peers,
+                "via": self._via_view(),
             }
+
+    def _via_view(self):
+        """Deduplicated list of stations reachable through connected peers."""
+        seen = {}
+        for stations in self._via.values():
+            for entry in stations:
+                seen.setdefault(entry["id"], {"id": entry["id"],
+                                              "name": entry.get("name") or entry["id"]})
+        return list(seen.values())
 
     # -- persistence and events ------------------------------------------------
 

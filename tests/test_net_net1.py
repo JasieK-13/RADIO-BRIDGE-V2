@@ -565,6 +565,76 @@ def test_stun_skipped_when_disabled(tmp_path, monkeypatch):
     asyncio.run(scenario())
 
 
+def test_protocol_stations_and_relay_fields():
+    good = {"type": "STATIONS", "seq": 0, "session": "s",
+            "stations": [{"id": "LOCAL-1", "name": "one"}]}
+    assert protocol.validate(good) is None
+    bad = dict(good, stations=[{"id": "", "name": "x"}])
+    assert protocol.validate(bad) == "invalid station id"
+    assert protocol.validate(dict(good, stations=[{"name": "x"}])) == "invalid station id"
+    relay = {"type": "MSG", "seq": 1, "session": "s", "msg_id": "a" * 32,
+             "body": "hi", "to": "LOCAL-2", "hops": 0}
+    assert protocol.validate(relay) is None
+    assert protocol.validate(dict(relay, hops=2)) == "invalid hop count"
+    assert protocol.validate(dict(relay, to="")) == "invalid destination"
+
+
+def test_hub_advertises_and_relays_between_stations(tmp_path):
+    import sqlite3
+    from radio_bridge.net.manager import LinkManager
+
+    async def scenario():
+        dirs = {name: tmp_path / name for name in ("hub", "b", "c")}
+        hub, b, c = (LinkManager(dirs["hub"]), LinkManager(dirs["b"]), LinkManager(dirs["c"]))
+        for manager, station in ((hub, "LOCAL-HUB0"), (b, "LOCAL-BBBB"), (c, "LOCAL-CCCC")):
+            with manager.store.connect() as db:
+                manager.store.set_setting(db, "station_id", station)
+                manager.store.set_setting(db, "station_name", station[-4:])
+        port = _free_port()
+        for manager, peer_id in ((b, "PR-BBBB01"), (c, "PR-CCCC01")):
+            with manager.store.connect() as db:
+                manager.store.set_setting(db, "net_peers", [{
+                    "id": peer_id, "name": "HUB", "host": "127.0.0.1", "port": port,
+                    "fingerprint": None, "verified": False, "enabled": True,
+                    "remote_id": None, "auto": False}])
+        await hub.start(port, bind="127.0.0.1")
+        await b.start(_free_port(), bind="127.0.0.1")
+        await c.start(_free_port(), bind="127.0.0.1")
+        try:
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline and len(hub.links) < 2:
+                await asyncio.sleep(0.1)
+            assert len(hub.links) == 2, "hub did not accept both stations"
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and not any(
+                    entry["id"] == "LOCAL-CCCC" for entry in b._via_view()):
+                await asyncio.sleep(0.1)
+            assert any(entry["id"] == "LOCAL-CCCC" for entry in b._via_view()), \
+                "hub did not advertise C to B"
+            peer = next(iter(b.peers.values()))
+            b.send_peer_message(peer["id"], "relay hello", to="LOCAL-CCCC")
+            deadline = time.monotonic() + 10
+            received = []
+            while time.monotonic() < deadline and not received:
+                await asyncio.sleep(0.1)
+                con = sqlite3.connect(str(dirs["c"] / "radio_bridge.db"))
+                try:
+                    rows = con.execute(
+                        "select data from records where category='messages'").fetchall()
+                finally:
+                    con.close()
+                received = [json.loads(row[0]) for row in rows]
+            assert received, "message was not relayed to C"
+            assert received[-1]["text"] == "relay hello"
+            assert received[-1]["from_id"] == "LOCAL-BBBB"
+        finally:
+            await c.stop()
+            await b.stop()
+            await hub.stop()
+
+    asyncio.run(scenario())
+
+
 def test_challenge_signature_roundtrip_and_tamper(tmp_path):
     pem, fingerprint = load_or_create(tmp_path / "id", "LOCAL-SIG")
     cert = load_certificate(certificate_pem(pem))

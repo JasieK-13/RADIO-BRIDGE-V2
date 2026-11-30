@@ -153,3 +153,11 @@ Tests: 90 passed (Windows 11, Python 3.14.10). New tests assert the background l
 - Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,236,143 bytes), SHA-256 `53d759c0cffd2709c11d515128905cb3d575fe3f7509c1c9fdfc1b26aba67744`
 - Linux one-file binary: `radio-bridge` (26,450,816 bytes), SHA-256 `8d8d0d5523a63459150a9915afc54337a32060ee8cd2b202be53343a6f7a794b`
 Download page: `http://192.168.1.45:5544/` (LAN only). The Windows exe was smoke-tested with `--net-port 8797` and reported `Full Cone`; the Linux artefacts were rebuilt from the same commit.
+
+**Relay + advertise (owner request 2026-11-30):** both devices were connected to this PC but not to each other, and STUN alone cannot fix that behind NAT. Added protocol v2 with a `STATIONS` advertisement (a hub tells each peer which other stations it can reach) and an addressed `MSG` (`to`, `hops`, `origin`, `origin_name`) that a hub forwards exactly one hop. The receiver stores the original sender and transport `peer relay (test)`, so a relayed line is never mistaken for a direct one. The peer message picker now lists `(via hub)` targets. Version mismatch refuses old clients explicitly instead of dropping them on an unknown frame.
+
+Limits recorded in the CR: text only, one hop, max 20 stations, hub can read relayed text (not E2EE), no store-and-forward or offline queue.
+
+Also refreshed the coturn STUN exposure: UDP 3478 mapped through UPnP again with a two-hour lease; the app keeps doing its own lookup at startup.
+
+Tests: 92 passed (Windows 11, Python 3.14.10), including a hub with two stations where the relayed message arrives with the correct origin. Both clients need rebuilding for protocol v2.

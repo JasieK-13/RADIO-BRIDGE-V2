@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-30 — Protocol v2: hub relay and station advertisement (CR-20261130-relay-advertise, feature/network-net1, not merged)
+- New `STATIONS` frame: a hub advertises the other stations it can reach, sent whenever a link is established or lost (max 20 entries).
+- `MSG` gained optional `to`, `hops`, `origin` and `origin_name`; a hub forwards one hop to the addressed station and refuses to forward again, so relay cannot loop. The receiver records the true origin and marks the transport `peer relay (test)`.
+- Protocol version is now **2**. Older clients (v1) are refused with `version_mismatch` rather than closing on an unknown frame.
+- UI: the peer message selector lists connected peers plus `(via hub)` stations and sends the addressed frame through the hub link.
+- Not end-to-end encrypted: the hub sees relayed text. One hop only, no store-and-forward, no offline queue, no arbitrary forwarding.
+- STUN: coturn remains the self-hosted server and UDP 3478 is mapped through UPnP again (2 h lease); the app still performs its own lookup at startup.
+- Tests: **92 passed** (Windows 11, Python 3.14.10), including an in-process hub + two stations where B relays `to=C` and C receives it with B as the origin.
+- Clients must be rebuilt for v2; otherwise they will be refused by a v2 host.
+
 ## 2026-11-30 — STUN on every networked client + Windows client build (feature/network-net1, not merged)
 - STUN now runs automatically whenever `--net-port` is given, in a background task, and no longer requires `--wan-direct`. `--no-stun` disables it; `--stun-host`/`--stun-port` select the server. `--wan-direct` is now only the UPnP mapping switch.
 - The result still appears in Server / Peers (hidden until the lookup finishes, so the UI is not delayed) and in the log.

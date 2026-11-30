@@ -139,7 +139,7 @@ class Gateway:
             })
         return {"state": "Disabled", "port": None, "bind": None,
                 "local_fingerprint": None, "wan": wan_summary(),
-                "discovered": [], "peers": peers}
+                "discovered": [], "via": [], "peers": peers}
 
     def _map_data(self, db, local_name):
         """Stations and geodesic links computed from user-managed positions.
@@ -260,23 +260,32 @@ class Gateway:
             elif action == "send_peer_message":
                 # Temporary smoke facility (CR-20261130-peer-text-smoke).
                 peer_id, body = payload.get("peer_id"), payload.get("body")
+                destination = payload.get("to")  # optional station id, relayed by the hub
                 peers = self.store.setting(db, "net_peers", []) or []
                 peer = next((p for p in peers if p.get("id") == peer_id), None)
                 if peer is None:
                     raise InvalidAction("Unknown peer.")
                 if not isinstance(body, str) or not 1 <= len(body.strip()) <= 500:
                     raise InvalidAction("Peer message must be 1–500 characters.")
+                if destination is not None:
+                    if (not isinstance(destination, str) or not 1 <= len(destination) <= 32
+                            or not destination.isprintable()):
+                        raise InvalidAction("Unknown destination station.")
                 if self.network is None:
                     raise InvalidAction("Peer networking is not running.")
                 current = next((p for p in self.network.status().get("peers", [])
                                 if p.get("id") == peer_id), None)
                 if current is None or current.get("status") != "connected":
                     raise InvalidAction("Peer is not connected; nothing was sent.")
-                self.network.send_peer_message(peer_id, body)
-                self.store.add(db, "outbox", {"to": peer.get("id"), "to_name": peer.get("name"),
+                self.network.send_peer_message(peer_id, body, to=destination)
+                label = peer.get("name")
+                if destination:
+                    label = "%s via %s" % (destination, label)
+                self.store.add(db, "outbox", {"to": destination or peer.get("id"),
+                                              "to_name": label,
                                               "text": body.strip(), "time": timestamp(),
                                               "status": "Queued to peer link (test; no receipt)"})
-                self.event(db, "NETWORK", "Test peer message queued for %s" % peer.get("name"))
+                self.event(db, "NETWORK", "Test peer message queued for %s" % label)
             elif action == "rename":
                 name = payload.get("name")
                 if not isinstance(name, str) or not 1 <= len(name.strip()) <= 32 or not name.strip().isprintable():
