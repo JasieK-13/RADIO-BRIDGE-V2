@@ -34,7 +34,8 @@
     const title=document.createElement("strong");title.id="rb-window-title-"+id;title.textContent=section.title;
     const close=document.createElement("button");close.type="button";close.textContent="×";close.setAttribute("aria-label","Close "+section.title);
     const body=document.createElement("div");body.className="rb-window-body";body.innerHTML=section.body;
-    bar.append(title,close);win.append(bar,body);host.append(win);
+    const grip=document.createElement("button");grip.type="button";grip.className="rb-window-grip";grip.textContent="◢";grip.setAttribute("aria-label","Resize window; arrow keys change size");
+    bar.append(title,close);win.append(bar,body,grip);host.append(win);
     const item={win,title,body,html:section.body,pending:null};windows.set(id,item);
     raise(win);const offset=(windows.size-1)*24;clamp(win,Math.max(8,(window.innerWidth-win.offsetWidth)/2)+offset,65+offset);
     close.addEventListener("click",()=>{
@@ -59,6 +60,24 @@
     for(const name of ["pointerup","pointercancel","lostpointercapture"]){
       bar.addEventListener(name,e=>{if(drag&&drag.id===e.pointerId)drag=null;});
     }
+    let sizing=null;
+    function resizeTo(width,height){
+      const r=win.getBoundingClientRect();
+      const maxW=Math.max(1,window.innerWidth-r.left),maxH=Math.max(1,window.innerHeight-r.top);
+      win.style.width=Math.min(maxW,Math.max(Math.min(250,maxW),width))+"px";
+      win.style.height=Math.min(maxH,Math.max(Math.min(140,maxH),height))+"px";
+    }
+    grip.addEventListener("pointerdown",e=>{
+      if(e.button!==0)return;e.preventDefault();raise(win);
+      sizing={id:e.pointerId,x:e.clientX,y:e.clientY,w:win.offsetWidth,h:win.offsetHeight};
+      grip.setPointerCapture(e.pointerId);
+    });
+    grip.addEventListener("pointermove",e=>{if(sizing&&sizing.id===e.pointerId)resizeTo(sizing.w+e.clientX-sizing.x,sizing.h+e.clientY-sizing.y);});
+    for(const name of ["pointerup","pointercancel","lostpointercapture"])grip.addEventListener(name,e=>{if(sizing&&sizing.id===e.pointerId)sizing=null;});
+    grip.addEventListener("keydown",e=>{
+      if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key))return;e.preventDefault();
+      resizeTo(win.offsetWidth+(e.key==="ArrowRight"?20:e.key==="ArrowLeft"?-20:0),win.offsetHeight+(e.key==="ArrowDown"?20:e.key==="ArrowUp"?-20:0));
+    });
     // Keyboard alternative to dragging: focus title bar, use arrow keys.
     bar.tabIndex=0;bar.setAttribute("aria-label","Window title; arrow keys move window");
     bar.addEventListener("keydown",e=>{
