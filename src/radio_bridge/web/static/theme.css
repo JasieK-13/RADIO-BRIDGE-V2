@@ -1,0 +1,45 @@
+/* App theme only. Map tiles, geographic overlays and custom colours stay independent. */
+.ui-preferences{border:1px solid var(--edge);padding:8px;margin:0 0 12px;min-width:0}
+.ui-preferences legend{font-weight:bold}
+.ui-preferences select{min-width:120px;margin-bottom:5px}
+:root[data-theme="dark"]{
+ color-scheme:dark;
+ --bg:#20252b;--panel:#272e35;--edge:#59636d;--text:#e9edf2;--muted:#b8c2cc;
+ --accent:#91c5fa;--good:#8bdd9c;--warn:#f3c17b;
+ --surface:#181d23;--raised:#303943;--stripe:#222a32;--border-soft:#404b56;
+ --title:#234b75;--focus:#9bcfff;
+}
+:root[data-theme="dark"] body{background:var(--surface)}
+:root[data-theme="dark"] .top,:root[data-theme="dark"] .rb-window-titlebar,:root[data-theme="dark"] .dialog-title{background:var(--title);border-color:#537598;color:#fff}
+:root[data-theme="dark"] .shell,:root[data-theme="dark"] nav,:root[data-theme="dark"] footer{background:var(--bg);border-color:var(--edge);color:var(--text);box-shadow:none}
+:root[data-theme="dark"] main,:root[data-theme="dark"] h2,:root[data-theme="dark"] .detail-body{background:var(--panel);border-color:var(--edge)}
+:root[data-theme="dark"] .panel,:root[data-theme="dark"] .rb-floating-window,:root[data-theme="dark"] #section-dialog,:root[data-theme="dark"] .map-appearance{border-color:var(--edge)}
+:root[data-theme="dark"] .rb-floating-window{box-shadow:3px 4px 16px #0009}
+:root[data-theme="dark"] .indicators,:root[data-theme="dark"] details,:root[data-theme="dark"] summary{background:var(--raised);border-color:var(--edge)}
+:root[data-theme="dark"] button,:root[data-theme="dark"] nav button{background:linear-gradient(#414d59,#2d363f);border:1px solid #67727e;box-shadow:0 0 0 1px #202830 inset;color:var(--text)}
+:root[data-theme="dark"] button:hover{background:#4d5b69}
+:root[data-theme="dark"] button:active{background:#27313a;border-color:#8594a3}
+:root[data-theme="dark"] button:disabled{background:#282f36;color:#a1aab3;box-shadow:none;border-color:#424b54}
+:root[data-theme="dark"] nav button.active,:root[data-theme="dark"] .appearance-options button[aria-pressed=true]{background:#315b89;color:#fff;border-color:#81a9d4}
+:root[data-theme="dark"] a,:root[data-theme="dark"] .pill{color:var(--accent)}
+:root[data-theme="dark"] :is(button,input,select,textarea,summary,[tabindex]):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+:root[data-theme="dark"] :is(input,select,textarea),:root[data-theme="dark"] .rb-window-body :is(select,textarea),:root[data-theme="dark"] .log-toolbar select,:root[data-theme="dark"] .map-form select{background:var(--surface);color:var(--text);border:1px solid #67727e}
+:root[data-theme="dark"] input[type="checkbox"],:root[data-theme="dark"] input[type="range"]{accent-color:#83b7ef}
+:root[data-theme="dark"] .event-table,:root[data-theme="dark"] .mini-list,:root[data-theme="dark"] .empty{background:var(--surface);border-color:var(--edge)}
+:root[data-theme="dark"] .event:nth-child(odd){background:var(--stripe)}
+:root[data-theme="dark"] .event-head{background:var(--raised);border-color:var(--edge)}
+:root[data-theme="dark"] .event,:root[data-theme="dark"] .mini-item,:root[data-theme="dark"] .row,:root[data-theme="dark"] .map-link-line,:root[data-theme="dark"] #map-appearance-heading{border-color:var(--border-soft)}
+:root[data-theme="dark"] .event time,:root[data-theme="dark"] .map-layers label,:root[data-theme="dark"] .auto-row{color:var(--muted)}
+:root[data-theme="dark"] .map-label{color:var(--warn)}
+:root[data-theme="dark"] .meter span{background:#3c4650;border-color:#687582}
+:root[data-theme="dark"] .meter span.lit{background:#57b96d}
+:root[data-theme="dark"] .led{background:#7c8792;border-color:#52616f}
+:root[data-theme="dark"] .led.green{background:#57b96d}
+:root[data-theme="dark"] .led.amber{background:#f3bb6b}
+:root[data-theme="dark"] .rb-splitter::after{background:#788898;border-color:#4f5d6c}
+:root[data-theme="dark"] .rb-splitter:hover::after,:root[data-theme="dark"] .rb-splitter:focus::after{background:#9bcfff}
+:root[data-theme="dark"] .appearance-preview{border-color:var(--edge)}
+:root[data-theme="dark"] .leaflet-bar a,:root[data-theme="dark"] .leaflet-popup-content-wrapper,:root[data-theme="dark"] .leaflet-popup-tip,:root[data-theme="dark"] .leaflet-control-attribution{background:var(--surface);color:var(--text);border-color:var(--edge)}
+:root[data-theme="dark"] .leaflet-bar a:hover{background:var(--raised)}
+:root[data-theme="dark"] .leaflet-popup-close-button{color:var(--text)}
+/* Deliberately leave map tiles, fallback SVG, and custom marker/label previews unfiltered. */
