@@ -243,7 +243,7 @@ Each stage: scoped commits, exact test commands/platform/results, changelog/jour
 
 ## 16. Open decisions for the owner
 
-1. Control-auth mechanism within TLS: self-signed + pinned fingerprints (recommended) vs CA setup — decided in NET-1 spike.
+1. Control-auth mechanism within TLS: **resolved 2026-11-30** — pinned TLS for the server identity plus SSH-style challenge-response signature for the client identity (§17a); no CA.
 2. Floor default: automatic on RX start (recommended); browser PTT later.
 3. UPnP default: off (recommended); NAT-PMP/PCP tried first when enabled.
 4. Relay carry default: off (recommended — double opt-in, one hop max); **bootstrap service default: on** (recommended — signaling-only, opt-out per node); allowlist default empty (only explicitly-added stations may be relayed).
@@ -256,12 +256,12 @@ Each stage: scoped commits, exact test commands/platform/results, changelog/jour
 
 Implementation branch: `feature/network-net1` from latest develop. Loopback-first, network **disabled by default** (`--net-port 0`); explicit `--net-port` enables the listener, which binds 127.0.0.1 only in this milestone (LAN/WAN needs the security review + a bind-setting change).
 
-- **Identity:** persistent station id (existing `LOCAL-xxxxxx`), per-instance runtime TLS keypair in the data dir; SHA-256 cert fingerprints are the peer trust anchor (SSH-style TOFU; operator verifies in the UI).
-- **Transport:** stdlib `asyncio` + `ssl`, TLS 1.2+, mutual authentication (both sides present certs, both sides pin the other's fingerprint), versioned HELLO/HELLO_ACK with capability flags, PING/PONG heartbeat (5 s, OFFLINE after 3 misses), exponential reconnect backoff (2 s → 60 s, jittered), re-HELLO after reconnect.
+- **Identity:** persistent station id (existing `LOCAL-xxxxxx`), per-instance runtime TLS keypair in the data dir; SHA-256 cert fingerprints are the peer trust anchor (SSH-style TOFU; operator verifies in the UI). **Server identity** is proven by the pinned TLS certificate; **client identity** is proven by an SSH-style challenge-response — the client signs the server's fresh nonce, session, its station id and the pinned server fingerprint with its identity key, and the server verifies against the certificate presented in HELLO. Reason: stdlib `ssl` cannot verify self-signed client certificates against an empty trust store, and TOFU rules out a shared CA. Signatures use RSA-PSS/SHA-256 from the vetted `cryptography` library (owner-approved dependency, pinned in `pyproject.toml`) — no bespoke cryptography or key exchange.
+- **Transport:** stdlib `asyncio` + `ssl`, TLS 1.2+, versioned HELLO/CHALLENGE/AUTH/HELLO_ACK with capability flags, PING/PONG heartbeat on a fixed 5 s cadence (both directions measure latency; OFFLINE after 3 missed intervals ≈ 15 s), exponential reconnect backoff (2 s → 60 s, jittered), re-handshake after reconnect. Fingerprints are pinned by both sides: TLS pin for the server, signature-verified certificate pin for the client (TOFU on first contact, `verified: false` until the operator confirms).
 - **Bounded protocol:** 4-byte length framing, 64 KiB max frame, JSON schema validation, per-link sequence dedup, bounded queues, rate limits; malformed/oversized input closes the link with `ERROR` and never reaches app state.
 - **Peer config:** add/remove peers (name, host, port, optional fingerprint), enable/disable, max 20; host must be loopback (127.0.0.0/8) in this milestone. No remote PTT or command execution; local admin API remains loopback-only and separate from peer transport.
 - **Status:** snapshot `network.state` = Disabled/Listening; per peer: connecting/connected/offline/refused/error, remote station id/name, protocol version, latency, last-seen. UI shows authenticated links distinctly from map stations.
-- **Tests:** protocol/framing/pinning/dedup unit tests; two-process tests — handshake + identity binding, incompatible versions, untrusted fingerprint, disconnect → offline → restart → reconnect, garbage input does not crash the listener, TX remains disabled, full existing regression.
+- **Tests:** protocol/framing/pinning/dedup unit tests; two-process tests — handshake + identity binding, incompatible versions, untrusted fingerprint, disconnect → offline → restart → reconnect, garbage input does not crash the listener, TX remains disabled, full existing regression. **Status 2026-11-30: implemented on `feature/network-net1` (commit 00c7597), 73 tests passed locally on Windows/Python 3.14.10 (59 existing + 14 new); CI cross-platform and owner acceptance pending.**
 - NET-2 media, floor control and everything WAN stays gated as before.
 
 ## 17. Next steps
