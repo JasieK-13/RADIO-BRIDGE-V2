@@ -61,3 +61,6 @@ Start with existing equipment and free software; no purchases until required. Pr
 
 ## Original bridge technical reference
 The owner supplied V1 README: DSD+ event-file parser with n8n hooks, GPS/TMS, aliases and JSONL. See [V1 technical reference](docs/V1-README-REFERENCE.md). Test existing DSD+ first; live decoded audio is a separate path from metadata. V2 remains a clean rebuild.
+
+## Latest implementation decision (2026-11-30)
+[ADR-001: Native decoder and media integration](docs/ADR-001-NATIVE-INTEGRATION.md) is the current proposed engineering direction: direct RTL-SDR via DSD-neo, local audio/telemetry adapters, RTP/Opus media, clean Python orchestration. DSD+/VB-CABLE/Mumble remain fallback diagnostics, not normal dependencies. £0 software proof first.
