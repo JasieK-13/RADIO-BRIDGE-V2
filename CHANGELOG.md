@@ -9,6 +9,7 @@
 - **Fix**: the one-second dashboard re-render no longer resets the caret to the start of a focused text field — text and selection (including the peer-message box) are preserved across renders.
 - **Private LAN trial support** (CR-20261130-lan-binding, owner-requested): `--net-bind ADDR` (default `127.0.0.1`) accepts loopback, private LAN and explicit `0.0.0.0`; public addresses are refused. Peer hosts likewise accept loopback/private LAN. The UI shows the bind address. No UPnP/NAT traversal/discovery/relay.
 - **WAN scaffolding** (CR-20261130-wan-scaffold, owner-requested): the snapshot and Server / Peers tab describe the planned WAN capabilities (public binding, NAT traversal, discovery, relay, data saver, IP family) as **disabled**; no WAN code path exists and nothing can be switched on.
+- **LAN auto-discovery** (CR-20261130-lan-discovery, owner-requested): when the peer listener is bound to a private LAN address, instances announce on UDP 8767 and appear in **Server / Peers → Discovered on LAN** with an **Add peer** button; the announced TLS fingerprint becomes the pin and TLS verifies it. No auto-connect or auto-trust; entries expire after 20 s. Requires inbound UDP 8767 in each firewall.
 
 ## 0.1.0 — in development
 - Approved classic map-first UI, simulation provider and persistent backend provider.

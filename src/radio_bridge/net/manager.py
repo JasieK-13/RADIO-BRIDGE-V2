@@ -9,6 +9,7 @@ Milestone scope (CR-20261130-network-first): loopback-only binding, network
 disabled by default, no NAT/UPnP/bootstrap/relay code, no remote PTT.
 """
 import asyncio
+import ipaddress
 import logging
 import random
 import secrets
@@ -21,6 +22,7 @@ import uuid
 from cryptography.hazmat.primitives import serialization
 
 from ..storage.database import Store
+from . import discovery
 from .addresses import validate_bind_address
 from .identity import (
     certificate_pem,
@@ -75,6 +77,9 @@ class LinkManager:
         self._port = None
         self._bind = None
         self._listening = False
+        self.discovery = discovery.DiscoveryBook()
+        self._discovery_transport = None
+        self._announce_task = None
         self._status_cache = {"state": "Disabled", "port": None,
                               "local_fingerprint": None, "peers": []}
         self._cache_lock = threading.Lock()
@@ -102,12 +107,19 @@ class LinkManager:
         self._tasks.append(asyncio.create_task(self._heartbeat_loop()))
         self._tasks.append(asyncio.create_task(self._dial_loop()))
         self._tasks.append(asyncio.create_task(self._reconfig_loop()))
+        await self._start_discovery()
         log.info("Peer networking listening on %s:%s (TLS pinned)",
                  self._bind, self._port)
         self._refresh()
 
     async def stop(self):
         self._listening = False
+        if self._announce_task is not None:
+            self._announce_task.cancel()
+            self._announce_task = None
+        if self._discovery_transport is not None:
+            self._discovery_transport.close()
+            self._discovery_transport = None
         if self._server is not None:
             self._server.close()
             try:
@@ -135,6 +147,53 @@ class LinkManager:
         if self._loop is not None and self._reconfig_event is not None:
             self._loop.call_soon_threadsafe(self._reconfig_event.set)
 
+    # -- LAN discovery (CR-20261130-lan-discovery) -----------------------------
+
+    async def _start_discovery(self):
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            sock.bind(("0.0.0.0", discovery.DISCOVERY_PORT))
+        except OSError as exc:
+            log.warning("LAN discovery unavailable: %s", exc)
+            return
+        self._discovery_transport, _ = await self._loop.create_datagram_endpoint(
+            lambda: _DiscoveryProtocol(self), sock=sock)
+        self._announce_task = asyncio.create_task(self._announce_loop())
+        log.info("LAN discovery on UDP %s (announce %s), local %s",
+                 discovery.DISCOVERY_PORT,
+                 "off (loopback bind)" if self._loopback_bind() else "on",
+                 self.station_id)
+
+    def _loopback_bind(self):
+        try:
+            return ipaddress.ip_address(self._bind).is_loopback
+        except ValueError:  # pragma: no cover - validated at start
+            return True
+
+    async def _announce_loop(self):
+        while True:
+            try:
+                if self._listening and not self._loopback_bind():
+                    payload = discovery.announce(self.station_id, self.station_name,
+                                                 self._port, self.identity[1],
+                                                 PROTOCOL_VERSION)
+                    self._discovery_transport.sendto(
+                        payload, ("255.255.255.255", discovery.DISCOVERY_PORT))
+            except Exception:  # pragma: no cover - network noise
+                log.exception("LAN discovery announce failed")
+            await asyncio.sleep(discovery.ANNOUNCE_INTERVAL)
+
+    def on_discovery_packet(self, data, addr):
+        entry = self.discovery.observe(data, addr[0], PROTOCOL_VERSION)
+        if entry is None:
+            return
+        if entry["station_id"] == self.station_id:
+            self.discovery.entries.pop(entry["station_id"], None)
+            return
+        self._refresh()
+
     def status(self):
         with self._cache_lock:
             cache = self._status_cache
@@ -142,6 +201,7 @@ class LinkManager:
                     "bind": cache.get("bind"),
                     "local_fingerprint": cache["local_fingerprint"],
                     "wan": cache.get("wan") or wan_summary(),
+                    "discovered": self.discovery.snapshot(),
                     "peers": [dict(p) for p in cache["peers"]]}
 
     # -- temporary test messaging (CR-20261130-peer-text-smoke) --------------
@@ -549,6 +609,7 @@ class LinkManager:
     async def _heartbeat_loop(self):
         while True:
             now = time.monotonic()
+            self.discovery.expire(now)
             for peer_id, link in list(self.links.items()):
                 if link.is_stale(now):
                     link.close("heartbeat_timeout",
@@ -645,3 +706,14 @@ class LinkManager:
 def _utc_now():
     from datetime import datetime, timezone
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class _DiscoveryProtocol(asyncio.DatagramProtocol):
+    def __init__(self, manager):
+        self.manager = manager
+
+    def datagram_received(self, data, addr):
+        try:
+            self.manager.on_discovery_packet(data, addr)
+        except Exception:  # pragma: no cover - never crash the listener
+            log.exception("LAN discovery packet handler failed")

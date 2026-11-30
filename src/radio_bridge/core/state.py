@@ -135,7 +135,8 @@ class Gateway:
                 "remote_name": None, "remote_version": None, "latency_ms": None, "last_seen": None,
             })
         return {"state": "Disabled", "port": None, "bind": None,
-                "local_fingerprint": None, "wan": wan_summary(), "peers": peers}
+                "local_fingerprint": None, "wan": wan_summary(),
+                "discovered": [], "peers": peers}
 
     def _map_data(self, db, local_name):
         """Stations and geodesic links computed from user-managed positions.

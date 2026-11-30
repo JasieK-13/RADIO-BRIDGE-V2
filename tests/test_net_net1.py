@@ -5,6 +5,7 @@ disabled throughout. Two-process tests use separate RADIO_BRIDGE_DATA_DIR
 directories and distinct UI/control ports, as required by the change record.
 """
 import asyncio
+import json
 import os
 import socket
 import ssl
@@ -21,7 +22,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 
 from radio_bridge.core.state import Gateway, InvalidAction
-from radio_bridge.net import protocol
+from radio_bridge.net import discovery, protocol
 from radio_bridge.net.addresses import validate_bind_address
 from radio_bridge.net.identity import (
     certificate_pem,
@@ -218,6 +219,57 @@ def test_identity_is_persistent_and_distinct(tmp_path):
     assert fingerprint_of_der(der) == fingerprint_one
     _, fingerprint_two = load_or_create(tmp_path / "two", "LOCAL-BBB")
     assert fingerprint_two != fingerprint_one
+
+
+def test_discovery_announcement_bounds_and_expiry():
+    book = discovery.DiscoveryBook()
+    payload = discovery.announce("LOCAL-ABC", "HOME", 8766, "ab" * 32,
+                                 protocol.PROTOCOL_VERSION)
+    entry = book.observe(payload, "192.168.1.9", protocol.PROTOCOL_VERSION, now=1000.0)
+    assert entry["host"] == "192.168.1.9" and entry["port"] == 8766
+    assert book.observe(b"not-json", "x", protocol.PROTOCOL_VERSION, now=1001.0) is None
+    assert book.observe(payload, "x", protocol.PROTOCOL_VERSION + 1, now=1001.0) is None
+    assert book.observe(b"{" + b"x" * discovery.MAX_PACKET_BYTES, "x",
+                        protocol.PROTOCOL_VERSION, now=1001.0) is None
+    bad = json.dumps({"app": discovery.APP_TAG, "station_id": "LOCAL-X", "name": "X",
+                      "port": 80, "fingerprint": "ab" * 32,
+                      "protocol_version": protocol.PROTOCOL_VERSION}).encode()
+    assert book.observe(bad, "x", protocol.PROTOCOL_VERSION, now=1001.0) is None
+    book.observe(payload, "192.168.1.9", protocol.PROTOCOL_VERSION, now=1010.0)
+    assert len(book.snapshot(now=1010.0)) == 1  # dedupe by station id
+    book.expire(now=1010.0 + discovery.PEER_TTL + 1)
+    assert book.snapshot() == []
+
+
+def test_lan_discovery_shows_announcements_and_ignores_self(tmp_path):
+    a = Instance(tmp_path / "a", _free_port(), _free_port())
+    try:
+        a.start()
+        snap = a.status()
+        station_id = snap["station"]["id"]
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.sendto(discovery.announce("LOCAL-LAN-1", "LINUX-TEST", 8766, "cd" * 32,
+                                           protocol.PROTOCOL_VERSION),
+                        ("127.0.0.1", discovery.DISCOVERY_PORT))
+        finally:
+            sock.close()
+        found = wait_status(a, lambda s: any(d["station_id"] == "LOCAL-LAN-1"
+                                             for d in s["network"]["discovered"]),
+                            label="discovered announcement")
+        assert found["network"]["discovered"][0]["host"] == "127.0.0.1"
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.sendto(discovery.announce(station_id, snap["station"]["name"], a.net_port,
+                                           "ef" * 32, protocol.PROTOCOL_VERSION),
+                        ("127.0.0.1", discovery.DISCOVERY_PORT))
+        finally:
+            sock.close()
+        time.sleep(1.5)
+        assert not any(d["station_id"] == station_id
+                       for d in a.status()["network"]["discovered"])
+    finally:
+        a.kill()
 
 
 def test_wan_scaffold_is_inert():
