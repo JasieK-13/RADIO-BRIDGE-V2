@@ -70,3 +70,6 @@ Owner approved browser-first UI, swappable frontend, Windows/Linux portability, 
 
 ## 2026-11-30 — Map promoted to core feature
 Owner wants a permanent map with geodesic network links, automatic opt-in station positions/sharing, separate learning RX/TX coverage, GPS trails and cooperative estimates for participating radios. See [mapping design](docs/MAPPING-DESIGN.md). Map now sits beside radio controls with layer toggles and full-width event log below. Mock geometry only: no true geographic coordinates, measured coverage, positioning or live routing yet. Map/voice are core product features; advanced mapping follows core voice milestones. No additional spending.
+
+## 2026-11-30 — Messaging and toolbar refinement
+Owner wants minimal demo labels, visible Tools / Messages / Commands / Settings and station message composition. Prominent toolbar and inbox/outbox with local mock compose now implemented; compact simulation status and illustrative-map label remain for clarity. IP text, FM spoken announcements and actual DMR SMS are separate transports; only the first two are intended for the existing analogue-output architecture, subject to implementation and RF authorization. Actual send controls disabled; no live delivery. See [messaging design](docs/MESSAGING-DESIGN.md).
