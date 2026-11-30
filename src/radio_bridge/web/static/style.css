@@ -144,3 +144,13 @@ footer{padding:3px 8px}
  .activity-column{grid-row:auto;min-height:0;grid-template-rows:minmax(210px,1fr) minmax(170px,40%)}
  .radio-column{grid-row:auto}
 }
+
+/* Station symbols represent stored positions, never online/RF status. */
+.rb-station-icon{background:transparent;border:0}
+.rb-station-dot{display:block;width:24px;height:24px;border:3px solid #fff;border-radius:50%;background:#804d1b;box-shadow:0 0 0 2px #242424,0 2px 5px #0006}
+.rb-station-dot::after{content:"";display:block;width:6px;height:6px;border-radius:50%;background:#fff;margin:6px auto}
+.rb-station-local .rb-station-dot{background:#214c7c}
+.rb-station-fake .rb-station-dot{background:#555;border-style:dashed}
+.leaflet-tooltip.rb-station-label{font: bold 12px/1.25 Tahoma,"Segoe UI",Arial,sans-serif;color:#202020;background:#fff;border:1px solid #555;border-radius:2px;box-shadow:0 1px 3px #0004;padding:3px 6px;max-width:240px;overflow:hidden;text-overflow:ellipsis}
+.leaflet-tooltip.rb-label-local{color:#214c7c;border-color:#214c7c}
+.leaflet-tooltip.rb-label-fake{border-style:dashed}
