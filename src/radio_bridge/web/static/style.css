@@ -144,3 +144,75 @@ footer{padding:3px 8px}
  .activity-column{grid-row:auto;min-height:0;grid-template-rows:minmax(210px,1fr) minmax(170px,40%)}
  .radio-column{grid-row:auto}
 }
+
+/* Station symbols represent stored positions, never online/RF status. */
+.rb-station-icon{background:transparent;border:0}
+.rb-station-dot{display:block;width:24px;height:24px;border:3px solid #fff;border-radius:50%;background:#804d1b;box-shadow:0 0 0 2px #242424,0 2px 5px #0006}
+.rb-station-dot::after{content:"";display:block;width:6px;height:6px;border-radius:50%;background:#fff;margin:6px auto}
+.rb-station-local .rb-station-dot{background:#214c7c}
+.rb-station-fake .rb-station-dot{background:#555;border-style:dashed}
+.leaflet-tooltip.rb-station-label{font: bold 12px/1.25 Tahoma,"Segoe UI",Arial,sans-serif;color:#202020;background:#fff;border:1px solid #555;border-radius:2px;box-shadow:0 1px 3px #0004;padding:3px 6px;max-width:240px;overflow:hidden;text-overflow:ellipsis}
+.leaflet-tooltip.rb-label-local{color:#214c7c;border-color:#214c7c}
+.leaflet-tooltip.rb-label-fake{border-style:dashed}
+
+/* Modeless utility windows: only the windows intercept pointer input. */
+#floating-windows{position:fixed;inset:0;pointer-events:none;z-index:1100}
+.rb-floating-window{pointer-events:auto;position:absolute;display:flex;flex-direction:column;width:min(570px,calc(100vw - 12px));max-height:calc(100dvh - 12px);min-width:0;background:var(--bg,#d4d0c8);color:var(--text,#222);border:1px solid #74746c;box-shadow:3px 4px 12px #0005;overflow:hidden}
+.rb-window-titlebar{background:#315b89;color:white;display:flex;justify-content:space-between;align-items:center;gap:8px;flex:none;padding:4px 7px;cursor:move;touch-action:none;user-select:none}
+.rb-window-titlebar button{cursor:pointer;padding:0 8px;min-height:23px;font-size:17px;line-height:1}
+.rb-window-body{min-height:0;overflow:auto;padding:10px;background:var(--bg,#d4d0c8)}
+.rb-window-body h3{margin:12px 0 4px}
+.rb-window-body textarea,.rb-window-body select{font:inherit;background:#fff;color:#222;border:1px solid #888;padding:6px;max-width:100%}
+.rb-window-body textarea{display:block;width:100%;resize:vertical}
+.rb-window-body .mini-list{height:auto;max-height:160px}
+.rb-window-body .map-appearance{margin:12px 0 0;padding:8px;border:1px solid #999;min-width:0}
+.map-appearance legend{font-weight:bold}
+.map-appearance>label{display:block;margin:8px 0 3px}
+.map-appearance select{max-width:100%}
+.appearance-row{display:grid;grid-template-columns:minmax(105px,1fr) minmax(0,1.4fr);align-items:center;gap:8px;margin:6px 0}
+.appearance-row>div{display:flex;align-items:center;gap:8px;min-width:0}
+.appearance-row input[type=range]{width:100%;min-width:0;margin:0;flex:1}
+.appearance-row input[type=color]{width:52px;height:28px;padding:2px;cursor:pointer}
+.appearance-row output{min-width:30px;font-variant-numeric:tabular-nums}
+.appearance-preview{display:flex;align-items:center;justify-content:center;min-height:68px;margin:8px 0;background:#e0e7d8;border:1px solid #999;overflow:hidden}
+.rb-station-dot,.rb-gps-dot{box-sizing:border-box;display:block}
+.rb-station-dot::after{margin:0;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:25%;height:25%}
+.rb-station-dot{position:relative}
+.rb-gps-dot{box-shadow:0 0 0 1px #333}
+.leaflet-tooltip.rb-station-label{font-size:var(--rb-label-size,12px);color:var(--rb-label-color,#202020);background:var(--rb-label-bg,#fff);border-color:#555}
+.leaflet-tooltip.rb-station-label.leaflet-tooltip-top::before{border-top-color:var(--rb-label-bg,#fff)}
+@media(max-width:420px){.rb-floating-window{width:calc(100vw - 8px)}.rb-window-body{padding:7px}.appearance-row{grid-template-columns:minmax(90px,1fr) minmax(0,1fr);gap:4px}}
+
+/* Clear appearance choices, resizable windows and dashboard separators. */
+.appearance-category{margin:8px 0}
+.appearance-category strong{display:block;margin-bottom:4px;font-size:11px}
+.appearance-options{display:flex;gap:4px;flex-wrap:wrap}
+.appearance-options button{padding:5px 8px}
+.appearance-options button[aria-pressed=true]{background:#315b89;color:#fff;border:1px solid #173c63;font-weight:bold}
+#map-appearance-heading{border-top:1px solid #aaa;padding-top:8px}
+.rb-window-body{flex:1;min-height:0;overflow:auto;padding-bottom:22px}
+.rb-window-grip{position:absolute;bottom:0;right:0;width:22px;height:22px;padding:0;cursor:nwse-resize;touch-action:none;font-size:15px;line-height:1;z-index:2}
+.rb-floating-window{box-sizing:border-box;max-width:100vw}
+.activity-column .panel h2.panel-heading,.radio-column .panel h2.panel-heading{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
+.panel-actions{display:flex;gap:3px}
+.panel-clear{font-size:10px;min-height:19px;padding:1px 5px;font-weight:normal}
+.rb-splitter{min-width:0;min-height:0;touch-action:none;position:relative;outline-offset:-1px}
+.rb-splitter::after{content:"";position:absolute;background:#92928b;border:1px solid #e4e2da;border-radius:2px}
+.rb-split-x{cursor:col-resize}
+.rb-split-x::after{width:4px;height:32px;left:50%;top:50%;transform:translate(-50%,-50%)}
+.rb-split-y{cursor:row-resize}
+.rb-split-y::after{width:32px;height:4px;left:50%;top:50%;transform:translate(-50%,-50%)}
+.rb-splitter:hover::after,.rb-splitter:focus::after{background:#315b89}
+.workspace{grid-template-columns:minmax(155px,var(--rb-radio-pct,24%)) 8px minmax(0,1fr);gap:0}
+.activity-column{grid-template-rows:minmax(0,var(--rb-map-pct,62%)) 8px minmax(0,1fr);gap:0}
+.lower-grid{grid-template-columns:minmax(0,var(--rb-log-pct,62%)) 8px minmax(0,1fr);gap:0}
+.lower-grid .data-grid{grid-template-rows:minmax(0,var(--rb-msg-pct,49%)) 8px minmax(0,1fr);gap:0}
+@media(max-width:720px){
+ .workspace{grid-template-columns:minmax(0,1fr);gap:5px}
+ .workspace>.rb-splitter{display:none}
+ .activity-column{grid-template-rows:minmax(140px,var(--rb-map-pct,56%)) 8px minmax(100px,1fr)}
+ .lower-grid{grid-template-columns:minmax(0,var(--rb-log-pct,55%)) 8px minmax(0,1fr)}
+}
+@media(max-height:400px) and (min-width:721px){
+ .workspace{grid-template-columns:minmax(155px,var(--rb-radio-pct,24%)) 8px minmax(260px,1fr)}
+}

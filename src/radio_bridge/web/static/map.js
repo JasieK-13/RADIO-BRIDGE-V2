@@ -6,6 +6,7 @@
    toggles a layer. Never sends coordinates anywhere except the map tile
    server's requested area; positions are synthetic sample data by default. */
 (function(){
+  const appearance=window.RadioMapAppearance;
   const LAYERS={stations:true,links:true,rx:true,tx:false,gps:true,trail:true,estimate:true};
   const LAYER_ITEMS=[["stations","Stations"],["links","IP links"],["rx","RX estimate"],["tx","TX estimate"],["gps","GPS reports"],["trail","GPS trail"],["estimate","Inferred area"]];
   let lastState=null,attachScheduled=false;
@@ -160,40 +161,51 @@
 
   function updateLayers(state){
     if(!map)return;
+    for(const rule of appearance.labelStyle().split(";")){const [name,value]=rule.split(":");container.style.setProperty(name,value);}
     stationLayer.clearLayers();linkLayer.clearLayers();ringLayer.clearLayers();gpsLayer.clearLayers();
     const stations=(state.stations||[]).filter(s=>typeof s.latitude==="number"&&typeof s.longitude==="number");
     const links=state.links||[],positions=state.positions||[];
-    const receiving=state.receiver&&state.receiver.state.indexOf("Receiving")>=0;
     if(LAYERS.stations)stations.forEach(s=>{
       const isFake=s.source==="fake";
       const tooltip=esc(s.name)+" · "+fmt(s.latitude,4)+", "+fmt(s.longitude,4)+
         " ("+esc(isFake?"fake test station":s.source)+(s.accuracy_m!=null?" · "+fmtAccuracy(s.accuracy_m):"")+
         (s.updated_at?" · "+esc(s.updated_at.replace("T"," ").slice(0,19)):"")+")";
-      stationLayer.addLayer(L.circleMarker([s.latitude,s.longitude],
-        isFake?{radius:6,color:"#8a8a8a",weight:2,dashArray:"3 3",fillColor:"#d9d9d9",fillOpacity:0.9}
-              :{radius:6,color:"#315b89",weight:2,fillColor:"#8ab9cf",fillOpacity:0.9})
-        .bindTooltip(tooltip));
+      const isLocal=s.id===(state.station&&state.station.id);
+      const role=isFake?"fake":isLocal?"local":"configured";
+      const title=s.name+(isFake?" [TEST]":isLocal?" [LOCAL]":"");
+      const style=appearance.get(role),size=style.size;
+      const icon=L.divIcon({className:"rb-station-icon rb-station-"+role,
+        html:'<span class="rb-station-dot" style="'+appearance.markerStyle(role)+'" aria-hidden="true"></span>',
+        iconSize:[size,size],iconAnchor:[size/2,size/2]});
+      const marker=L.marker([s.latitude,s.longitude],{icon,title:tooltip.replace(/&(?:amp|lt|gt|quot|#39);/g,c=>({"&amp;":"&","&lt;":"<","&gt;":">","&quot;":'"',"&#39;":"'"}[c])),
+        alt:title,keyboard:true,zIndexOffset:isLocal?1000:500});
+      const labels=appearance.get("labels");
+      marker.bindTooltip(esc(title),{permanent:labels.visible,direction:"top",offset:[0,-size/2-2],
+        className:"rb-station-label rb-label-"+role,opacity:labels.opacity/100});
+      marker.bindPopup(tooltip);
+      stationLayer.addLayer(marker);
     });
     if(LAYERS.links)links.forEach(l=>{
       if(!Array.isArray(l.path)||l.path.length<2)return;
-      linkLayer.addLayer(L.polyline(l.path,{color:receiving?"#287c3a":"#315b89",weight:2,dashArray:"6 4"}));
+      linkLayer.addLayer(L.polyline(l.path,appearance.path("links")));
     });
     if(LAYERS.rx||LAYERS.tx)stations.forEach(s=>{
-      if(LAYERS.rx)ringLayer.addLayer(L.circle([s.latitude,s.longitude],{radius:30000,color:"#377bb1",weight:1,dashArray:"5 3",fillColor:"#377bb1",fillOpacity:0.06}));
-      if(LAYERS.tx)ringLayer.addLayer(L.circle([s.latitude,s.longitude],{radius:15000,color:"#53894b",weight:1,dashArray:"2 3",fillColor:"#53894b",fillOpacity:0.06}));
+      if(LAYERS.rx)ringLayer.addLayer(L.circle([s.latitude,s.longitude],{radius:30000,...appearance.path("rx")}));
+      if(LAYERS.tx)ringLayer.addLayer(L.circle([s.latitude,s.longitude],{radius:15000,...appearance.path("tx")}));
     });
     if(LAYERS.estimate)stations.forEach((s,i)=>{
-      ringLayer.addLayer(L.circle([s.latitude,s.longitude],{radius:7000,color:"#9d7431",weight:1,dashArray:"3 3",fillColor:"#d1a258",fillOpacity:0.15})
+      ringLayer.addLayer(L.circle([s.latitude,s.longitude],{radius:7000,...appearance.path("estimate")})
         .bindTooltip("Example uncertainty area — not a computed estimate"));
     });
     if(LAYERS.gps)positions.forEach(p=>{
       if(typeof p.latitude!=="number"||typeof p.longitude!=="number")return;
-      gpsLayer.addLayer(L.circleMarker([p.latitude,p.longitude],{radius:3,color:"#7946a0",weight:1,fillColor:"#7946a0",fillOpacity:0.9})
+      const size=appearance.get("gps").size;
+      gpsLayer.addLayer(L.marker([p.latitude,p.longitude],{icon:L.divIcon({className:"rb-station-icon",html:'<span class="rb-gps-dot" style="'+appearance.markerStyle("gps")+'"></span>',iconSize:[size,size],iconAnchor:[size/2,size/2]}),keyboard:true,zIndexOffset:-500})
         .bindTooltip(esc(p.radio)+" · "+esc(p.time)+" (synthetic)"));
     });
     if(LAYERS.gps&&LAYERS.trail){
       const pts=positions.slice().reverse().filter(p=>typeof p.latitude==="number"&&typeof p.longitude==="number");
-      if(pts.length>1)gpsLayer.addLayer(L.polyline(pts.map(p=>[p.latitude,p.longitude]),{color:"#7946a0",weight:2}));
+      if(pts.length>1)gpsLayer.addLayer(L.polyline(pts.map(p=>[p.latitude,p.longitude]),appearance.path("trail")));
     }
     if(!fitted){
       const bounds=stations.map(s=>[s.latitude,s.longitude]);
@@ -252,7 +264,7 @@
      Clearly labelled; distances/rings are illustrative only. */
   function fallbackSvg(state){
     const pts=(state.stations||[]).filter(s=>typeof s.latitude==="number")
-      .map(s=>({lat:s.latitude,lon:s.longitude,name:s.name,fake:s.source==="fake"}));
+      .map(s=>({lat:s.latitude,lon:s.longitude,name:s.name,fake:s.source==="fake",local:s.id===(state.station&&state.station.id)}));
     const trail=(state.positions||[]).slice().reverse()
       .filter(p=>typeof p.latitude==="number").map(p=>({lat:p.latitude,lon:p.longitude}));
     if(!pts.length&&!trail.length){
@@ -272,20 +284,21 @@
     const Y=lat=>250-(lat-minLat)/(maxLat-minLat)*230;
     const grid=Array.from({length:11},(_,i)=>'<path d="M'+(20+i*44)+' 20 V250"/>').join("")+
       Array.from({length:7},(_,i)=>'<path d="M20 '+(20+i*38)+' H460"/>').join("");
-    const rings=pts.map((p,i)=>((LAYERS.rx?'<circle cx="'+X(p.lon)+'" cy="'+Y(p.lat)+'" r="'+(38+i*4)+'" fill="#377bb1" fill-opacity=".06" stroke="#377bb1" stroke-dasharray="5 3"/>':"")+
-      (LAYERS.tx?'<circle cx="'+X(p.lon)+'" cy="'+Y(p.lat)+'" r="'+(22+i*3)+'" fill="#53894b" fill-opacity=".06" stroke="#53894b" stroke-dasharray="2 3"/>':""))).join("");
+    const rings=pts.map((p,i)=>((LAYERS.rx?'<circle cx="'+X(p.lon)+'" cy="'+Y(p.lat)+'" r="'+(38+i*4)+'" '+appearance.svgPath("rx")+'/>':"")+
+      (LAYERS.tx?'<circle cx="'+X(p.lon)+'" cy="'+Y(p.lat)+'" r="'+(22+i*3)+'" '+appearance.svgPath("tx")+'/>':""))).join("");
     const local=pts[0];
-    const links=LAYERS.links?pts.slice(1).map((p,i)=>'<path d="M'+X(local.lon)+' '+Y(local.lat)+' Q'+((X(local.lon)+X(p.lon))/2)+' '+((Y(local.lat)+Y(p.lat))/2-30)+' '+X(p.lon)+' '+Y(p.lat)+'" fill="none" stroke="#315b89" stroke-width="2" stroke-dasharray="6 4"/>').join(""):"";
-    const gps=LAYERS.gps?trail.map(p=>'<circle cx="'+X(p.lon)+'" cy="'+Y(p.lat)+'" r="3" fill="#7946a0" stroke="white"/>').join(""):"";
-    const gpsLine=LAYERS.gps&&LAYERS.trail&&trail.length>1?'<polyline points="'+trail.map(p=>X(p.lon)+","+Y(p.lat)).join(" ")+'" fill="none" stroke="#7946a0" stroke-width="2"/>':"";
-    const markers=LAYERS.stations?pts.map((p,i)=>{
-      const fill=p.fake?"#d9d9d9":"#315b89",stroke=p.fake?"#8a8a8a":"white";
-      return '<rect x="'+(X(p.lon)-4)+'" y="'+(Y(p.lat)-4)+'" width="8" height="8" fill="'+fill+'" stroke="'+stroke+'" '+(p.fake?'stroke-dasharray="2 1"':"")+'/><text x="'+X(p.lon)+'" y="'+(Y(p.lat)+15)+'" font-size="10" text-anchor="middle" fill="#222">'+esc(p.name)+(p.fake?" (fake)":"")+'</text>';
+    const links=LAYERS.links?pts.slice(1).map(p=>'<path d="M'+X(local.lon)+' '+Y(local.lat)+' Q'+((X(local.lon)+X(p.lon))/2)+' '+((Y(local.lat)+Y(p.lat))/2-30)+' '+X(p.lon)+' '+Y(p.lat)+'" '+appearance.svgPath("links")+'/>').join(""):"";
+    const gps=LAYERS.gps?trail.map(p=>appearance.svgPoint("gps",X(p.lon),Y(p.lat),0.8)).join(""):"";
+    const gpsLine=LAYERS.gps&&LAYERS.trail&&trail.length>1?'<polyline points="'+trail.map(p=>X(p.lon)+","+Y(p.lat)).join(" ")+'" '+appearance.svgPath("trail")+'/>':"";
+    const labels=appearance.get("labels");
+    const markers=LAYERS.stations?pts.map(p=>{
+      const x=X(p.lon),y=Y(p.lat),role=p.fake?"fake":p.local?"local":"configured",size=appearance.get(role).size;
+      return appearance.svgPoint(role,x,y,0.8)+(labels.visible?'<text x="'+x+'" y="'+(y-size/2-4)+'" font-size="'+labels.size+'" font-weight="bold" text-anchor="middle" fill="'+labels.color+'" stroke="'+labels.background+'" stroke-width="3" paint-order="stroke" opacity="'+labels.opacity/100+'">'+esc(p.name)+(p.fake?" [TEST]":p.local?" [LOCAL]":"")+'</text>':"");
     }).join(""):"";
     return '<div class="map-label">Offline schematic — map tiles unavailable</div>'+
       '<svg class="network-map" viewBox="0 0 480 270" role="img" aria-label="Offline schematic network map with synthetic station and coverage layers">'+
       '<rect width="480" height="270" fill="#e3e8d9"/><g stroke="#c7cebf" stroke-width=".6">'+grid+'</g>'+links+rings+
-      (LAYERS.estimate&&local?'<ellipse cx="'+X(local.lon)+'" cy="'+Y(local.lat)+'" rx="18" ry="12" fill="#d1a258" fill-opacity=".2" stroke="#9d7431" stroke-dasharray="3 3"/>':"")+
+      (LAYERS.estimate&&local?'<ellipse cx="'+X(local.lon)+'" cy="'+Y(local.lat)+'" rx="18" ry="12" '+appearance.svgPath("estimate")+'/>':"")+
       gpsLine+gps+markers+'</svg>'+
       '<small>Sample rings and links are illustrative; distances shown above are computed from stored coordinates.</small>';
   }
@@ -389,5 +402,5 @@
     }
   });
 
-  window.RadioMapPreview={render,setLayer,positionForm:formHtml};
+  window.RadioMapPreview={render,setLayer,positionForm:formHtml,refreshAppearance(){if(lastState)scheduleAttach();}};
 })();
