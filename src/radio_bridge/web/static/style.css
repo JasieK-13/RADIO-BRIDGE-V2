@@ -110,3 +110,37 @@ footer{padding:3px 8px}
 @media(max-height:650px){.brand small{display:none}.top{padding:3px 8px}.radio-column .row{padding:2px 0}.radio-column small{font-size:11px}.activity-column{grid-template-rows:minmax(0,1fr) minmax(0,34%)}}
 @media(max-width:720px){.shell{margin:0;padding:3px}main{padding:5px}.toolbar-name{display:none}.toolbar-spacer{display:none}nav button{flex:1;padding:5px 6px}.workspace{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,65%) minmax(0,1fr);gap:5px}.activity-column{grid-row:1;grid-template-rows:minmax(0,1fr) minmax(0,34%);gap:5px;padding:5px 0}.radio-column{grid-row:2;display:grid;grid-template-columns:repeat(3,minmax(155px,1fr));overflow:auto;gap:7px;align-items:start;padding:5px 0}.lower-grid{grid-template-columns:minmax(0,1fr) minmax(0,0.7fr);gap:5px}.lower-grid .data-grid{gap:5px}.indicators{font-size:11px;gap:3px 8px}.map-panel .map-layers{max-height:40px;overflow:auto}.map-panel>small{max-height:22px;overflow:auto}.event-head,.event{grid-template-columns:58px 48px minmax(0,1fr);gap:3px;padding:3px}}
 @media(max-height:400px){.workspace{overflow:auto;display:grid;grid-template-columns:minmax(175px,1fr) minmax(260px,2fr);grid-template-rows:minmax(260px,1fr)}.radio-column,.activity-column{grid-row:auto}.radio-column{display:flex}.activity-column{min-height:260px}}
+
+/* Owner screenshot follow-up: headings stay INSIDE clipped flex/grid panels. */
+.activity-column .panel{padding:6px 7px 6px;margin:0}
+.activity-column .panel h2{display:block;margin:0 0 5px;padding:0;flex:none;line-height:1.35;overflow-wrap:anywhere}
+.radio-column .panel h2{margin:0 0 4px;padding:0;line-height:1.35}
+.radio-column .panel{padding:6px 8px;margin:0}
+.radio-column{gap:8px}
+.activity-column{grid-template-rows:minmax(0,1fr) minmax(0,36%);gap:8px}
+.lower-grid{padding-top:0;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);gap:8px}
+.lower-grid .data-grid{gap:8px}
+.lower-grid .activity-panel,.lower-grid .data-grid .panel{overflow:auto}
+.lower-grid .log-scroll,.lower-grid .mini-list{flex:1;min-height:0;overflow:auto}
+.event-head,.event{grid-template-columns:112px 65px minmax(0,1fr);gap:6px;padding:4px 6px}
+.event time{font:11px/1.4 Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log-toolbar{flex-wrap:wrap;gap:4px}
+.mini-item small{line-height:1.35}
+.map-panel [data-map-mount]{min-height:0}
+@media(max-width:1000px){
+ .event-head,.event{grid-template-columns:106px 52px minmax(0,1fr);gap:4px;padding:4px}
+ .lower-grid{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+}
+@media(max-width:720px){
+ .workspace{overflow:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(340px,1fr) minmax(180px,auto)}
+ .activity-column{grid-row:1;grid-template-rows:minmax(190px,1fr) minmax(140px,38%);padding:3px 0}
+ .radio-column{grid-row:2;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));overflow:visible}
+ .lower-grid{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+ .lower-grid .event-table{overflow:auto}
+ .event-head,.event{min-width:245px;grid-template-columns:106px 52px minmax(75px,1fr)}
+}
+@media(max-height:550px) and (min-width:721px){
+ .workspace{overflow:auto;grid-template-rows:minmax(400px,1fr)}
+ .activity-column{grid-row:auto;min-height:0;grid-template-rows:minmax(210px,1fr) minmax(170px,40%)}
+ .radio-column{grid-row:auto}
+}
