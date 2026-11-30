@@ -187,11 +187,32 @@ class LinkManager:
                     payload = discovery.announce(self.station_id, self.station_name,
                                                  self._port, self.identity[1],
                                                  PROTOCOL_VERSION)
-                    self._discovery_transport.sendto(
-                        payload, ("255.255.255.255", discovery.DISCOVERY_PORT))
+                    targets = [("255.255.255.255", discovery.DISCOVERY_PORT)]
+                    subnet = self._subnet_broadcast()
+                    if subnet:
+                        targets.append((subnet, discovery.DISCOVERY_PORT))
+                    for target in targets:
+                        self._discovery_transport.sendto(payload, target)
             except Exception:  # pragma: no cover - network noise
                 log.exception("LAN discovery announce failed")
             await asyncio.sleep(discovery.ANNOUNCE_INTERVAL)
+
+    def _subnet_broadcast(self):
+        """Best-effort /24 broadcast for the bind address (typical home LANs).
+
+        Global broadcast can leave via the wrong interface on multi-NIC hosts;
+        sending to both improves delivery without any scanning.
+        """
+        try:
+            address = ipaddress.ip_address(self._bind)
+        except (ValueError, TypeError):
+            return None
+        if address.version != 4 or address.is_unspecified or address.is_loopback:
+            return None
+        if not address.is_private:
+            return None
+        octets = str(address).split(".")
+        return ".".join(octets[:3] + ["255"])
 
     def on_discovery_packet(self, data, addr):
         entry = self.discovery.observe(data, addr[0], PROTOCOL_VERSION)
@@ -205,15 +226,23 @@ class LinkManager:
 
     def _maybe_auto_add(self, entry):
         """Auto-add a discovered LAN peer and let the dial loop challenge it
-        (CR-20261130-lan-autoadd). Never for public/WAN, never auto-verified."""
+        (CR-20261130-lan-autoadd). Never for public/WAN, never auto-verified.
+        Known station ids follow DHCP address changes; removing a peer
+        suppresses re-adding it for this run."""
         station_id = entry["station_id"]
-        if station_id in self._auto_added:
-            return
-        if any(peer.get("remote_id") == station_id
-               or (peer.get("host") == entry["host"]
-                   and int(peer.get("port", 0)) == entry["port"])
-               for peer in self.peers.values()):
+        existing = next((peer for peer in self.peers.values()
+                         if peer.get("remote_id") == station_id), None)
+        if existing is not None:
             self._auto_added.add(station_id)
+            if (existing.get("host") != entry["host"]
+                    or int(existing.get("port", 0)) != entry["port"]):
+                self._update_peer_endpoint(existing["id"], entry["host"], entry["port"])
+            return
+        if station_id in self._auto_added:
+            return  # removed by the operator; do not resurrect this run
+        if any(peer.get("host") == entry["host"]
+               and int(peer.get("port", 0)) == entry["port"]
+               for peer in self.peers.values()):
             return
         if len(self.peers) >= MAX_PEERS:
             log.warning("LAN discovery auto-add skipped: peer limit reached")
@@ -222,7 +251,7 @@ class LinkManager:
         peer = {"id": "PR-" + uuid.uuid4().hex[:6], "name": entry["name"],
                 "host": entry["host"], "port": entry["port"],
                 "fingerprint": entry["fingerprint"], "verified": False,
-                "enabled": True, "remote_id": station_id}
+                "enabled": True, "remote_id": station_id, "auto": True}
         with self.store.connect() as db:
             peers = self.store.setting(db, "net_peers", []) or []
             peers.append(peer)
@@ -234,6 +263,22 @@ class LinkManager:
             entry["name"], entry["host"], entry["port"]))
         log.info("Auto-added discovered peer %s at %s:%s", entry["name"],
                  entry["host"], entry["port"])
+
+    def _update_peer_endpoint(self, peer_id, host, port):
+        with self.store.connect() as db:
+            peers = self.store.setting(db, "net_peers", []) or []
+            for peer in peers:
+                if peer.get("id") == peer_id:
+                    peer["host"] = host
+                    peer["port"] = port
+            self.store.set_setting(db, "net_peers", peers)
+        peer = self.peers.get(peer_id)
+        if peer is not None:
+            peer["host"] = host
+            peer["port"] = port
+        self.next_dial[peer_id] = 0
+        self._event("NETWORK", "Discovered peer endpoint updated: %s:%s" % (host, port))
+        log.info("Discovered peer %s moved to %s:%s", peer_id, host, port)
 
     def status(self):
         with self._cache_lock:
@@ -691,6 +736,7 @@ class LinkManager:
                 "fingerprint": peer.get("fingerprint"),
                 "verified": peer.get("verified", False),
                 "remote_id": peer.get("remote_id") or runtime.get("remote_id"),
+                "auto": peer.get("auto", False),
                 "status": runtime.get("status",
                                       "disabled" if not enabled else "offline"),
                 "detail": runtime.get("detail"),

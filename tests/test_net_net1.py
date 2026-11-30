@@ -206,6 +206,19 @@ def test_bind_and_lan_address_validation():
             validate_bind_address(bad)
 
 
+def test_discovery_subnet_broadcast(tmp_path):
+    from radio_bridge.net.manager import LinkManager
+    manager = LinkManager(tmp_path)
+    manager._bind = "192.168.1.45"
+    assert manager._subnet_broadcast() == "192.168.1.255"
+    manager._bind = "10.0.0.9"
+    assert manager._subnet_broadcast() == "10.0.0.255"
+    manager._bind = "0.0.0.0"
+    assert manager._subnet_broadcast() is None
+    manager._bind = "127.0.0.1"
+    assert manager._subnet_broadcast() is None
+
+
 def test_identity_is_persistent_and_distinct(tmp_path):
     path_one, fingerprint_one = load_or_create(tmp_path / "one", "LOCAL-AAA")
     path_again, fingerprint_again = load_or_create(tmp_path / "one", "LOCAL-AAA")
@@ -269,6 +282,15 @@ def test_lan_discovery_auto_adds_and_ignores_self(tmp_path):
         time.sleep(1.2)
         assert sum(1 for p in a.status()["network"]["peers"]
                    if p["name"] == "LINUX-TEST") == 1
+        # A known station id moving to a new port updates the endpoint.
+        send(discovery.announce("LOCAL-LAN-1", "LINUX-TEST", 9556, "cd" * 32,
+                                protocol.PROTOCOL_VERSION))
+        moved = wait_status(a, lambda s: any(int(p.get("port", 0)) == 9556
+                                             for p in s["network"]["peers"]),
+                            label="discovered endpoint update")
+        moved_peer = next(p for p in moved["network"]["peers"]
+                          if p["name"] == "LINUX-TEST")
+        assert moved_peer["auto"] is True and moved_peer["verified"] is False
         # Own announcement is ignored entirely.
         send(discovery.announce(station_id, snap["station"]["name"], a.net_port,
                                 "ef" * 32, protocol.PROTOCOL_VERSION))

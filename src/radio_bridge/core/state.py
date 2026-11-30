@@ -130,6 +130,7 @@ class Gateway:
                 "id": peer["id"], "name": peer.get("name", "?"), "host": peer.get("host", ""),
                 "port": peer.get("port"), "enabled": enabled, "fingerprint": peer.get("fingerprint"),
                 "verified": peer.get("verified", False), "remote_id": peer.get("remote_id"),
+                "auto": peer.get("auto", False),
                 "status": "disabled" if not enabled else "offline",
                 "detail": "Peer networking not started (launch with --net-port)",
                 "remote_name": None, "remote_version": None, "latency_ms": None, "last_seen": None,
@@ -299,7 +300,7 @@ class Gateway:
                 peers.append({"id": "PR-" + uuid4().hex[:6], "name": name, "host": host,
                               "port": port, "fingerprint": fingerprint,
                               "verified": False, "enabled": True,
-                              "remote_id": None})
+                              "remote_id": None, "auto": False})
                 self.store.set_setting(db, "net_peers", peers)
                 self.event(db, "NETWORK", "Peer added: %s (%s:%s)" % (name, host, port))
             elif action == "remove_peer":
