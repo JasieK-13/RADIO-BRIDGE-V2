@@ -1,10 +1,11 @@
-/* UI contract: mock only. Replace with HTTP/WebSocket provider without changing views. */
+/* Standalone file preview only; HTTP provider overrides this on application startup. */
 (function(){
  let state={station:{id:"DEMO-01",name:"BASE-01"},mode:"simulation",receiver:{state:"Idle",backend:"Mock RTL-SDR"},transmitter:{state:"Disabled",enabled:false},network:{state:"Offline",peers:[]},events:[],messages:[],outbox:[],positions:[]};
  const listeners=new Set(); let seq=0;
  const copy=()=>JSON.parse(JSON.stringify(state));
  function event(kind,text){state.events.unshift({id:++seq,kind,time:new Date().toLocaleTimeString(),text});state.events=state.events.slice(0,100);}
  event("SYSTEM","Simulation started. RF transmitter disabled.");
+ if(location.protocol==="file:")document.getElementById("connection-status").textContent="Standalone preview · RF disabled · Data resets on reload";
  window.RadioProvider={getState:async()=>copy(),subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn)},async dispatch(action,payload={}){
  switch(action){
  case "simulate_rx":state.receiver.state="Receiving (demo)";event("RX","Synthetic DMR voice call started");break;
