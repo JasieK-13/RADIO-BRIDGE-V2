@@ -13,7 +13,9 @@ def main():
     parser.add_argument("--net-port", type=int, default=0,
                         help="peer control port; 0 disables networking")
     parser.add_argument("--net-bind", default="127.0.0.1",
-                        help="control listener address (loopback or private LAN only)")
+                        help="control listener address (loopback or private LAN/overlay only)")
+    parser.add_argument("--wan-direct", action="store_true",
+                        help="opt in to WAN direct: UPnP port mapping + STUN discovery")
     parser.add_argument("--open-browser", action="store_true")
     args = parser.parse_args()
     if not 1024 <= args.port <= 65535:
@@ -31,6 +33,8 @@ def main():
     logging.info("Simulation mode, RF disabled. Data directory: %s", directory)
     if args.net_port:
         logging.info("Peer networking enabled on %s:%s (TLS pinned)", net_bind, args.net_port)
+    if args.wan_direct:
+        logging.info("WAN direct enabled: UPnP mapping + STUN discovery (opt-in)")
     url = f"http://127.0.0.1:{args.port}/"
     print(f"Open {url} — Ctrl+C stops the server.")
     class Server(uvicorn.Server):
@@ -41,7 +45,7 @@ def main():
                     webbrowser.open(url)
                 except Exception:
                     logging.warning("Browser could not open; use the printed URL.")
-    Server(uvicorn.Config(create_app(directory, net_port=args.net_port, net_bind=net_bind), host="127.0.0.1", port=args.port, access_log=False)).run()
+    Server(uvicorn.Config(create_app(directory, net_port=args.net_port, net_bind=net_bind, wan_direct=args.wan_direct), host="127.0.0.1", port=args.port, access_log=False)).run()
 
 if __name__ == "__main__":
     main()

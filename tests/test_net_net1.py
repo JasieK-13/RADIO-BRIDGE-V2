@@ -313,6 +313,69 @@ def test_wan_scaffold_is_inert():
     assert all(f["status"] in ("blocked", "planned") for f in data["features"])
 
 
+class _FakeIgdService:
+    def __init__(self):
+        self.calls = []
+
+    def GetExternalIPAddress(self):
+        return {"NewExternalIPAddress": "203.0.113.7"}
+
+    def AddPortMapping(self, **kwargs):
+        self.calls.append(("add", kwargs))
+
+    def DeletePortMapping(self, **kwargs):
+        self.calls.append(("delete", kwargs))
+
+
+class _FakeIgdDevice:
+    def __init__(self, service):
+        self.friendly_name = "Fake IGD"
+        self.services = [service]
+
+
+def test_wan_direct_mapping_lifecycle(monkeypatch):
+    from radio_bridge.net import wan_direct
+    service = _FakeIgdService()
+    device = _FakeIgdDevice(service)
+
+    def fake_find(self):
+        return (device, service), None
+
+    monkeypatch.setattr(wan_direct.WanDirect, "_find_service", fake_find)
+    direct = wan_direct.WanDirect(8766, "192.168.1.45")
+    status = asyncio.run(direct.start())
+    assert status["mapped"] is True
+    assert status["external_ip"] == "203.0.113.7"
+    assert service.calls[0][0] == "add"
+    assert service.calls[0][1]["NewInternalClient"] == "192.168.1.45"
+    asyncio.run(direct.refresh())
+    assert len([call for call in service.calls if call[0] == "add"]) == 2
+    asyncio.run(direct.stop())
+    assert service.calls[-1][0] == "delete"
+
+
+def test_wan_direct_without_gateway(monkeypatch):
+    from radio_bridge.net import wan_direct
+    monkeypatch.setattr(wan_direct.WanDirect, "_find_service",
+                        lambda self: (None, "No UPnP IGD found"))
+    direct = wan_direct.WanDirect(8766, "192.168.1.45")
+    status = asyncio.run(direct.start())
+    assert status["mapped"] is False
+    assert "No UPnP IGD" in status["error"]
+
+
+def test_public_peer_requires_wan_direct(tmp_path):
+    gateway = Gateway(tmp_path)
+    with pytest.raises(InvalidAction):
+        gateway.dispatch("add_peer", {"name": "Wan", "host": "203.0.113.50",
+                                      "port": 8766})
+    gateway.allow_public_peers = True
+    snapshot = gateway.dispatch("add_peer", {"name": "Wan", "host": "203.0.113.50",
+                                             "port": 8766})
+    assert snapshot["network"]["peers"][0]["host"] == "203.0.113.50"
+    gateway.stop()
+
+
 def test_challenge_signature_roundtrip_and_tamper(tmp_path):
     pem, fingerprint = load_or_create(tmp_path / "id", "LOCAL-SIG")
     cert = load_certificate(certificate_pem(pem))

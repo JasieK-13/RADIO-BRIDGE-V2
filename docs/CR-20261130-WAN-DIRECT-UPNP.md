@@ -1,0 +1,47 @@
+# CR-20261130-wan-direct-upnp — opt-in UPnP port mapping for direct WAN
+
+Date: 2026-11-30. Status: **approved (owner request 2026-11-30: "try WAN traversal")**.
+
+Affected master IDs: N00/N01 trial transport only. This is **not** the full WAN
+milestone: no ICE/hole punching, no rendezvous server, no relay.
+
+## What it does
+- New `--wan-direct` flag (default **off**). When set, at startup the node asks
+  the local router (UPnP IGD) to map **only the TCP control port** to this
+  machine, using the vetted `upnpclient` library (SSDP + SOAP).
+- Reports the external IP/port and mapping state in the snapshot/UI.
+- Also runs a **STUN lookup** (pystun3, Google STUN server) while enabled and
+  reports the public UDP endpoint and NAT type (e.g. Full Cone). This is
+  diagnostic: STUN maps a UDP socket, not the TCP control port, so it does not
+  by itself make the control link reachable. TURN/ICE for UDP media is a later
+  milestone; no relay server is bundled.
+- Renews the one-hour lease every ~25 minutes and removes the mapping on
+  shutdown (best effort).
+- While enabled, peer hosts may be **public** addresses (the operator is
+  explicitly opting into WAN exposure). Without the flag, public peers remain
+  refused.
+
+## Risks and mitigations
+- **Port exposure:** only the TLS control port is mapped, not the UI; the peer
+  transport still requires TLS pinning + challenge-response. Operator opt-in.
+- **UPnP is a security-sensitive router feature.** Many routers ship it off,
+  and some consider it unsafe. Default off; the UI states when a mapping is
+  active; no router settings are changed beyond the single mapping.
+- **CGNAT/double NAT:** mapping may succeed on the local router while the ISP
+  still blocks inbound. The status reports the external IP; if it is private
+  (10/8, 100.64/10, 172.16/12, 192.168/16), the UI warns that direct WAN will
+  not be reachable and an overlay is needed.
+- **No guarantee:** if no IGD is found, status reports the reason and nothing
+  is exposed.
+- No media, no relay, no discovery over WAN. Public bind is still refused; the
+  listener binds locally and the router maps the port.
+
+## Tests
+- Unit tests with a fake IGD service: mapping, external IP, renewal, removal,
+  failure statuses.
+- Public peer validation only when `--wan-direct` is active.
+- Full regression. Real router test is manual and environment-dependent.
+
+## Rollback
+Remove the flag/module and the public-peer allowance; default behaviour is
+unchanged (LAN/overlay only).

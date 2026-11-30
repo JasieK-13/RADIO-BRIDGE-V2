@@ -30,7 +30,7 @@ class InvalidAction(ValueError):
     pass
 
 
-def _normalise_peer_payload(payload):
+def _normalise_peer_payload(payload, allow_public=False):
     """Validate a peer add/update payload; returns (name, host, port, fingerprint)."""
     name = payload.get("name")
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 32 or not name.strip().isprintable():
@@ -44,7 +44,7 @@ def _normalise_peer_payload(payload):
             address = ipaddress.ip_address(host)
         except ValueError:
             raise InvalidAction(PEER_MESSAGE) from None
-        if not is_lan_address(address):
+        if not is_lan_address(address) and not allow_public:
             raise InvalidAction(PEER_MESSAGE)
     port = payload.get("port")
     if isinstance(port, bool) or type(port) is not int or not 1024 <= port <= 65535:
@@ -68,6 +68,7 @@ class Gateway:
         self.receiver = "Idle"
         self.adapter = MockAdapter()
         self.network = None  # LinkManager, attached by the web server lifespan
+        self.allow_public_peers = False  # set only with --wan-direct
         with self.store.connect() as db:
             if not self.store.setting(db, "station_id", None):
                 self.store.set_setting(db, "station_id", "LOCAL-" + uuid4().hex[:8])
@@ -291,7 +292,8 @@ class Gateway:
                 self.event(db, "MESSAGE", "Test draft saved locally; no delivery")
             elif action == "add_peer":
                 # NET-0/1: authenticated control peers (CR-20261130-network-first).
-                name, host, port, fingerprint = _normalise_peer_payload(payload)
+                name, host, port, fingerprint = _normalise_peer_payload(
+                    payload, self.allow_public_peers)
                 peers = self.store.setting(db, "net_peers", []) or []
                 if len(peers) >= MAX_PEERS:
                     raise InvalidAction("Peer limit reached (%d)." % MAX_PEERS)

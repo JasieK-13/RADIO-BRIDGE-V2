@@ -48,6 +48,7 @@ from .protocol import (
     validate,
 )
 from .wan import summary as wan_summary
+from .wan_direct import DISABLED_STATUS, RENEW_SECONDS, STUN_DISABLED, WanDirect
 
 log = logging.getLogger("radio_bridge.net")
 
@@ -84,13 +85,16 @@ class LinkManager:
         self._discovery_transport = None
         self._announce_task = None
         self._auto_added = set()
+        self.wan_direct = None
+        self._wan_renew_task = None
+        self._stun_status = dict(STUN_DISABLED)
         self._status_cache = {"state": "Disabled", "port": None,
                               "local_fingerprint": None, "peers": []}
         self._cache_lock = threading.Lock()
 
     # -- public API ---------------------------------------------------------
 
-    async def start(self, port, bind="127.0.0.1"):
+    async def start(self, port, bind="127.0.0.1", wan_direct=False):
         """Begin networking. ``port`` <= 0 leaves the manager disabled."""
         self._loop = asyncio.get_running_loop()
         self._reconfig_event = asyncio.Event()
@@ -112,12 +116,20 @@ class LinkManager:
         self._tasks.append(asyncio.create_task(self._dial_loop()))
         self._tasks.append(asyncio.create_task(self._reconfig_loop()))
         await self._start_discovery()
+        if wan_direct:
+            await self._start_wan_direct()
         log.info("Peer networking listening on %s:%s (TLS pinned)",
                  self._bind, self._port)
         self._refresh()
 
     async def stop(self):
         self._listening = False
+        if self._wan_renew_task is not None:
+            self._wan_renew_task.cancel()
+            self._wan_renew_task = None
+        if self.wan_direct is not None:
+            await self.wan_direct.stop()
+            self.wan_direct = None
         if self._announce_task is not None:
             self._announce_task.cancel()
             self._announce_task = None
@@ -173,6 +185,31 @@ class LinkManager:
                  listen_host, discovery.DISCOVERY_PORT,
                  "off (loopback bind)" if self._loopback_bind() else "on",
                  self.station_id)
+
+    async def _start_wan_direct(self):
+        if self._loopback_bind():
+            self._stun_status = {**STUN_DISABLED, "enabled": True,
+                                 "error": "wan-direct requires a non-loopback bind"}
+            log.warning("WAN direct ignored: bind is loopback")
+            return
+        self.wan_direct = WanDirect(self._port, self._bind)
+        await self.wan_direct.start()
+        self._stun_status = await asyncio.to_thread(_stun_lookup)
+        self._wan_renew_task = asyncio.create_task(self._wan_renew_loop())
+        mapped = self.wan_direct.status
+        if mapped.get("mapped"):
+            log.info("WAN direct: UPnP mapped %s:%s -> %s (STUN %s/%s)",
+                     mapped.get("external_ip"), self._port, self.local_ip,
+                     self._stun_status.get("external_ip"),
+                     self._stun_status.get("nat_type"))
+        else:
+            log.warning("WAN direct unavailable: %s", mapped.get("error"))
+
+    async def _wan_renew_loop(self):
+        while True:
+            await asyncio.sleep(RENEW_SECONDS)
+            if self.wan_direct is not None:
+                await self.wan_direct.refresh()
 
     def _loopback_bind(self):
         try:
@@ -287,6 +324,9 @@ class LinkManager:
                     "bind": cache.get("bind"),
                     "local_fingerprint": cache["local_fingerprint"],
                     "wan": cache.get("wan") or wan_summary(),
+                    "wan_direct": dict(self.wan_direct.status) if self.wan_direct
+                    else dict(DISABLED_STATUS),
+                    "stun": dict(self._stun_status),
                     "discovered": self.discovery.snapshot(),
                     "peers": [dict(p) for p in cache["peers"]]}
 
@@ -793,6 +833,26 @@ class LinkManager:
 def _utc_now():
     from datetime import datetime, timezone
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _stun_lookup():
+    """Public UDP endpoint/NAT type via the vetted pystun3 client.
+
+    pystun3 returns ``(nat_type, external_ip, external_port)``. Google's STUN
+    server is used because the library's default server often returns no
+    external address. This only runs with explicit ``--wan-direct`` opt-in.
+    """
+    result = {**STUN_DISABLED, "enabled": True}
+    try:
+        import stun as pystun
+        nat_type, external_ip, external_port = pystun.get_ip_info(
+            stun_host="stun.l.google.com", stun_port=19302, source_port=0)
+        result.update({"external_ip": external_ip,
+                       "external_port": external_port,
+                       "nat_type": nat_type})
+    except Exception as exc:  # pragma: no cover - network dependent
+        result["error"] = str(exc)
+    return result
 
 
 class _DiscoveryProtocol(asyncio.DatagramProtocol):

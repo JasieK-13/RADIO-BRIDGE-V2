@@ -7,7 +7,7 @@ name = "radio-bridge-v2"
 version = "0.1.0"
 description = "Local radio gateway simulation foundation"
 requires-python = ">=3.11"
-dependencies = ["fastapi==0.128.2", "uvicorn==0.48.0", "cryptography==50.0.2"]
+dependencies = ["fastapi==0.128.2", "uvicorn==0.48.0", "cryptography==50.0.2", "upnpclient==2.0.3", "pystun3==2.0.0"]
 
 [project.optional-dependencies]
 test = ["pytest==9.0.2", "httpx==0.28.1"]
