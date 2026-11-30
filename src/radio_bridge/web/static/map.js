@@ -12,6 +12,7 @@
   let map=null,container=null,stationLayer=null,linkLayer=null,ringLayer=null,gpsLayer=null,fallbackEl=null;
   let fitted=false,lastW=0,lastH=0;
   let draftStation="local",draftLat="",draftLon="",draftsInit=false;
+  let newNameDraft="",newLatDraft="",newLonDraft="";
   let autoKey="",autoTimer=null,probing=false,lastAutoFix=null;
   const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const fmt=(n,d)=>n==null||!Number.isFinite(n)?"—":Number(n).toFixed(d);
@@ -50,22 +51,35 @@
 
   function formHtml(state){
     const auto=autoLocation(state);
+    const stations=state.stations||[];
+    const full=[["local","Local station"]]
+      .concat(stations.filter(s=>s.id!==(state.station&&state.station.id))
+        .map(s=>[s.id,s.name]));
+    const sel=full.map(([v,t])=>'<option value="'+v+'" '+(draftStation===v?"selected":"")+'>'+esc(t)+'</option>').join("");
     return '<form id="map-position-form" class="map-form">'+
       '<label for="map-station">Station</label>'+
-      '<select id="map-station" name="station_id">'+
-      [["local","Local station"],["DEMO-02","DEMO-02"],["DEMO-03","DEMO-03"]]
-        .map(([v,t])=>'<option value="'+v+'" '+(draftStation===v?"selected":"")+'>'+t+'</option>').join("")+
-      '</select>'+
+      '<select id="map-station" name="station_id">'+sel+'</select>'+
       '<label for="map-lat">Latitude (−90…90)</label>'+
       '<input id="map-lat" name="latitude" type="number" step="any" min="-90" max="90" value="'+esc(draftLat)+'">'+
       '<label for="map-lon">Longitude (−180…180)</label>'+
       '<input id="map-lon" name="longitude" type="number" step="any" min="-180" max="180" value="'+esc(draftLon)+'">'+
-      '<div class="actions"><button type="submit">Apply position</button><button type="button" id="map-use-device">Use device location</button></div>'+
+      '<div class="actions"><button type="submit">Apply position</button><button type="button" id="map-use-device">Use device location</button><button type="button" id="map-remove-station">Remove station</button></div>'+
       '<label class="auto-row"><input type="checkbox" id="map-auto-location" '+(auto.enabled?"checked":"")+'> Automatically probe device location</label>'+
       '<label for="map-auto-interval">Probe interval (minutes, 1–60)</label>'+
       '<input id="map-auto-interval" name="interval" type="number" min="1" max="60" step="1" value="'+auto.interval_minutes+'">'+
       deviceNote(state)+
-      '<small>Sample data only. Device location is an estimate of this browser/device position, which may differ from the gateway position. Positions are stored locally and never shared or transmitted. Denying permission disables automatic probing.</small>'+
+      '<small>Positions are stored locally only; nothing is shared, transmitted or committed to source control.</small>'+
+      '</form>'+
+      '<form id="map-add-station-form" class="map-form">'+
+      '<h3>Add station</h3>'+
+      '<label for="map-new-name">Name</label>'+
+      '<input id="map-new-name" name="name" maxlength="32" value="'+esc(newNameDraft)+'">'+
+      '<label for="map-new-lat">Latitude (−90…90)</label>'+
+      '<input id="map-new-lat" name="latitude" type="number" step="any" min="-90" max="90" value="'+esc(newLatDraft)+'">'+
+      '<label for="map-new-lon">Longitude (−180…180)</label>'+
+      '<input id="map-new-lon" name="longitude" type="number" step="any" min="-180" max="180" value="'+esc(newLonDraft)+'">'+
+      '<div class="actions"><button type="submit">Add station</button></div>'+
+      '<small>Stations are entries in your local station list only — no network delivery yet.</small>'+
       '</form>';
   }
 
@@ -77,12 +91,12 @@
     }
     syncAutoProbe(autoLocation(state));
     scheduleAttach();
-    return '<div class="map-label">Synthetic demo map — sample data</div>'+
+    return '<div class="map-label">Stored station positions — no live network</div>'+
       '<div data-map-mount></div>'+
       '<div class="map-layers">'+LAYER_ITEMS.map(([id,title])=>
         '<label><input type="checkbox" data-map-layer="'+id+'" '+(LAYERS[id]?"checked":"")+'> '+title+'</label>').join("")+'</div>'+
       linkReadouts(state)+
-      '<small>Links are geodesic distance/bearing between synthetic positions, not RF coverage or internet routes. Station position editing lives in Settings.</small>';
+      '<small>Links are geodesic distance/bearing between stored positions, not RF coverage or internet routes. Station position editing lives in Settings.</small>';
   }
 
   function scheduleAttach(){
@@ -128,7 +142,8 @@
   function updateLayers(state){
     if(!map)return;
     stationLayer.clearLayers();linkLayer.clearLayers();ringLayer.clearLayers();gpsLayer.clearLayers();
-    const stations=state.stations||[],links=state.links||[],positions=state.positions||[];
+    const stations=(state.stations||[]).filter(s=>typeof s.latitude==="number"&&typeof s.longitude==="number");
+    const links=state.links||[],positions=state.positions||[];
     const receiving=state.receiver&&state.receiver.state.indexOf("Receiving")>=0;
     if(LAYERS.stations)stations.forEach(s=>{
       const tooltip=esc(s.name)+" · "+fmt(s.latitude,4)+", "+fmt(s.longitude,4)+
@@ -214,9 +229,18 @@
   /* Offline schematic fallback: projects stored coordinates onto a small SVG.
      Clearly labelled; distances/rings are illustrative only. */
   function fallbackSvg(state){
-    const pts=(state.stations||[]).map(s=>({lat:s.latitude,lon:s.longitude,name:s.name}));
+    const pts=(state.stations||[]).filter(s=>typeof s.latitude==="number")
+      .map(s=>({lat:s.latitude,lon:s.longitude,name:s.name}));
     const trail=(state.positions||[]).slice().reverse()
       .filter(p=>typeof p.latitude==="number").map(p=>({lat:p.latitude,lon:p.longitude}));
+    if(!pts.length&&!trail.length){
+      return '<div class="map-label">Offline schematic — map tiles unavailable</div>'+
+        '<svg class="network-map" viewBox="0 0 480 150" role="img" aria-label="No stations configured">'+
+        '<rect width="480" height="150" fill="#e3e8d9"/>'+
+        '<text x="240" y="72" text-anchor="middle" font-size="13" fill="#55554f">No stations configured</text>'+
+        '<text x="240" y="92" text-anchor="middle" font-size="11" fill="#76531f">Add positions in Settings</text></svg>'+
+        '<small>Positions are stored locally only; nothing is committed to source control.</small>';
+    }
     let minLat=90,maxLat=-90,minLon=180,maxLon=-180;
     pts.concat(trail).forEach(p=>{minLat=Math.min(minLat,p.lat);maxLat=Math.max(maxLat,p.lat);minLon=Math.min(minLon,p.lon);maxLon=Math.max(maxLon,p.lon);});
     if(!pts.length){minLat=49;maxLat=54;minLon=-3;maxLon=5;}
@@ -269,43 +293,68 @@
   });
   document.addEventListener("submit",async e=>{
     const form=e.target;
-    if(!form||form.id!=="map-position-form")return;
-    e.preventDefault();
-    const data=new FormData(form);
-    const lat=parseFloat(data.get("latitude")),lon=parseFloat(data.get("longitude"));
-    if(!Number.isFinite(lat)||!Number.isFinite(lon)){alert("Enter valid coordinates.");return;}
-    if(!window.RadioProvider)return;
-    try{
-      await window.RadioProvider.dispatch("set_station_position",
-        {station_id:data.get("station_id"),latitude:lat,longitude:lon});
-      draftLat=String(lat);draftLon=String(lon);fitted=false;
-    }catch(err){alert(err.message);}
+    if(!form||!window.RadioProvider)return;
+    if(form.id==="map-position-form"){
+      e.preventDefault();
+      const data=new FormData(form);
+      const lat=parseFloat(data.get("latitude")),lon=parseFloat(data.get("longitude"));
+      if(!Number.isFinite(lat)||!Number.isFinite(lon)){alert("Enter valid coordinates.");return;}
+      try{
+        await window.RadioProvider.dispatch("set_station_position",
+          {station_id:data.get("station_id"),latitude:lat,longitude:lon});
+        draftLat=String(lat);draftLon=String(lon);fitted=false;
+      }catch(err){alert(err.message);}
+    }else if(form.id==="map-add-station-form"){
+      e.preventDefault();
+      const data=new FormData(form);
+      const lat=parseFloat(data.get("latitude")),lon=parseFloat(data.get("longitude"));
+      if(!Number.isFinite(lat)||!Number.isFinite(lon)){alert("Enter valid coordinates.");return;}
+      try{
+        const updated=await window.RadioProvider.dispatch("add_station",
+          {name:data.get("name"),latitude:lat,longitude:lon});
+        newNameDraft="";newLatDraft="";newLonDraft="";
+        const added=updated.stations[updated.stations.length-1];
+        if(added&&added.id!=="local"){draftStation=added.id;draftLat=String(added.latitude);draftLon=String(added.longitude);}
+        fitted=false;
+      }catch(err){alert(err.message);}
+    }
   });
 
   document.addEventListener("click",e=>{
     const btn=e.target&&e.target.closest?e.target.closest("#map-use-device"):null;
-    if(!btn)return;
-    e.preventDefault();
-    if(!navigator.geolocation){alert("This device or browser does not expose a location.");return;}
-    if(!window.RadioProvider)return;
-    btn.disabled=true;
-    navigator.geolocation.getCurrentPosition(async pos=>{
-      try{
-        const latitude=pos.coords.latitude,longitude=pos.coords.longitude;
-        const accuracy=pos.coords.accuracy;
-        draftStation="local";draftLat=String(latitude);draftLon=String(longitude);
-        await window.RadioProvider.dispatch("set_station_position",
-          {station_id:"local",latitude,longitude,source:"device",accuracy_m:accuracy});
-        fitted=false;
-      }catch(err){alert(err.message);}
-      btn.disabled=false;
-    },err=>{
-      btn.disabled=false;
-      const reasons={1:"Location permission was denied. If no permission prompt appeared, check Chrome site settings (Location → Ask) and Windows location services.",
-                    2:"Position unavailable. The device could not determine a location; check that location services are enabled.",
-                    3:"Location request timed out."};
-      alert("Could not get a device location: "+(reasons[err.code]||err.message));
-    },{enableHighAccuracy:false,timeout:10000,maximumAge:60000});
+    if(btn){
+      e.preventDefault();
+      if(!navigator.geolocation){alert("This device or browser does not expose a location.");return;}
+      if(!window.RadioProvider)return;
+      btn.disabled=true;
+      navigator.geolocation.getCurrentPosition(async pos=>{
+        try{
+          const latitude=pos.coords.latitude,longitude=pos.coords.longitude;
+          const accuracy=pos.coords.accuracy;
+          draftStation="local";draftLat=String(latitude);draftLon=String(longitude);
+          await window.RadioProvider.dispatch("set_station_position",
+            {station_id:"local",latitude,longitude,source:"device",accuracy_m:accuracy});
+          fitted=false;
+        }catch(err){alert(err.message);}
+        btn.disabled=false;
+      },err=>{
+        btn.disabled=false;
+        const reasons={1:"Location permission was denied. If no permission prompt appeared, check Chrome site settings (Location → Ask) and Windows location services.",
+                      2:"Position unavailable. The device could not determine a location; check that location services are enabled.",
+                      3:"Location request timed out."};
+        alert("Could not get a device location: "+(reasons[err.code]||err.message));
+      },{enableHighAccuracy:false,timeout:10000,maximumAge:60000});
+      return;
+    }
+    const remove=e.target&&e.target.closest?e.target.closest("#map-remove-station"):null;
+    if(remove){
+      e.preventDefault();
+      if(!window.RadioProvider)return;
+      if(draftStation==="local"||!draftStation){alert("The local station cannot be removed.");return;}
+      window.RadioProvider.dispatch("remove_station",{station_id:draftStation})
+        .then(()=>{draftStation="local";draftLat="";draftLon="";fitted=false;})
+        .catch(err=>alert(err.message));
+    }
   });
 
   window.RadioMapPreview={render,setLayer,positionForm:formHtml};

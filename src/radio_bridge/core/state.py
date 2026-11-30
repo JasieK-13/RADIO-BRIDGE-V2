@@ -9,15 +9,11 @@ from ..decoders.mock import ACTIONS, MockAdapter
 from ..mapping.geodesy import great_circle_points, haversine_km, initial_bearing_deg, validate_position
 from ..storage.database import Store
 
-# Synthetic sample positions for the demo map. Clearly fictional; no real
-# locations are collected or assumed. The local station starts at
-# LOCAL_POSITION and operators can enter their own coordinates manually.
-LOCAL_POSITION = {"latitude": 51.5, "longitude": -0.12, "source": "synthetic"}
-DEMO_POSITIONS = {
-    "DEMO-02": {"latitude": 52.9, "longitude": -1.1, "source": "synthetic", "name": "Station 02"},
-    "DEMO-03": {"latitude": 50.7, "longitude": 3.0, "source": "synthetic", "name": "Station 03"},
-}
-MAP_STATION_IDS = ("local", "DEMO-02", "DEMO-03")
+# No seeded sample stations: the station list is user-managed. Positions are
+# stored in the station_positions setting, keyed by station id ("local" or
+# "STN-xxxxxx"); nothing is shared or transmitted. Owner removed seeded demo
+# data 2026-11-30 (CR-20261130-user-stations).
+MAX_STATIONS = 50
 DEFAULT_AUTO_LOCATION = {"enabled": False, "interval_minutes": 5}
 
 def timestamp():
@@ -35,8 +31,6 @@ class Gateway:
         with self.store.connect() as db:
             if not self.store.setting(db, "station_id", None):
                 self.store.set_setting(db, "station_id", "LOCAL-" + uuid4().hex[:8])
-            if not self.store.setting(db, "station_positions", None):
-                self.store.set_setting(db, "station_positions", {"local": dict(LOCAL_POSITION), **DEMO_POSITIONS})
             if not self.store.setting(db, "auto_location", None):
                 self.store.set_setting(db, "auto_location", dict(DEFAULT_AUTO_LOCATION))
             self.event(db, "SYSTEM", "Simulation backend started; RF output disabled")
@@ -64,25 +58,32 @@ class Gateway:
         }
 
     def _map_data(self, db, local_name):
-        """Stations and geodesic links computed from stored sample positions."""
-        def station_item(station_id, name, cfg):
-            item = {"id": station_id, "name": name, "latitude": cfg["latitude"],
-                    "longitude": cfg["longitude"], "source": cfg.get("source", "synthetic")}
-            for key in ("accuracy_m", "updated_at"):
-                if cfg.get(key) is not None:
-                    item[key] = cfg[key]
-            return item
+        """Stations and geodesic links computed from user-managed positions.
 
+        No coordinates are seeded or committed anywhere: every position
+        originates at runtime from operator input or an opt-in device fix,
+        and persists only in the local SQLite runtime directory.
+        """
         stored = self.store.setting(db, "station_positions", None) or {}
         local_id = self.store.setting(db, "station_id", "")
-        local = stored.get("local") or dict(LOCAL_POSITION)
-        stations = [station_item(local_id, local_name, local)]
+        local = stored.get("local")
+        local_station = {"id": local_id, "name": local_name, "source": "none"}
+        if local:
+            local_station.update({"latitude": local["latitude"], "longitude": local["longitude"],
+                                  "source": local.get("source", "manual")})
+            for key in ("accuracy_m", "updated_at"):
+                if local.get(key) is not None:
+                    local_station[key] = local[key]
+        stations = [local_station]
         links = []
-        for station_id in ("DEMO-02", "DEMO-03"):
-            entry = stored.get(station_id)
-            if not entry:
+        for station_id, entry in stored.items():
+            if station_id == "local":
                 continue
-            stations.append(station_item(station_id, entry.get("name", station_id), entry))
+            stations.append({"id": station_id, "name": entry.get("name", station_id),
+                             "latitude": entry["latitude"], "longitude": entry["longitude"],
+                             "source": entry.get("source", "manual")})
+            if not local:
+                continue
             try:
                 links.append({"from": local_id, "to": station_id,
                               "distance_km": round(haversine_km(local["latitude"], local["longitude"],
@@ -114,8 +115,9 @@ class Gateway:
                 latitude, longitude = payload.get("latitude"), payload.get("longitude")
                 source = payload.get("source", "manual")
                 accuracy_m = payload.get("accuracy_m")
-                if station_id not in MAP_STATION_IDS:
-                    raise InvalidAction("Choose the local station or a demo station.")
+                positions = self.store.setting(db, "station_positions", None) or {}
+                if station_id != "local" and station_id not in positions:
+                    raise InvalidAction("Unknown station.")
                 if source not in ("manual", "device"):
                     raise InvalidAction("Position source must be manual or device.")
                 try:
@@ -125,7 +127,6 @@ class Gateway:
                 if accuracy_m is not None and (isinstance(accuracy_m, bool) or type(accuracy_m) not in (int, float)
                                                or not isfinite(accuracy_m) or accuracy_m < 0):
                     raise InvalidAction("Invalid accuracy.")
-                positions = self.store.setting(db, "station_positions", None) or {}
                 entry = {"latitude": float(latitude), "longitude": float(longitude), "source": source,
                          "updated_at": timestamp(),
                          "name": positions.get(station_id, {}).get("name", station_id)}
@@ -134,6 +135,32 @@ class Gateway:
                 positions[station_id] = entry
                 self.store.set_setting(db, "station_positions", positions)
                 self.event(db, "MAP", "Station position updated (%s)" % ("device estimate" if source == "device" else "manual"))
+            elif action == "add_station":
+                name = payload.get("name")
+                latitude, longitude = payload.get("latitude"), payload.get("longitude")
+                if not isinstance(name, str) or not 1 <= len(name.strip()) <= 32 or not name.strip().isprintable():
+                    raise InvalidAction("Station name must be 1–32 printable characters.")
+                try:
+                    validate_position(latitude, longitude)
+                except ValueError as exc:
+                    raise InvalidAction(str(exc)) from exc
+                positions = self.store.setting(db, "station_positions", None) or {}
+                if len(positions) >= MAX_STATIONS:
+                    raise InvalidAction("Station limit reached.")
+                station_id = "STN-" + uuid4().hex[:6]
+                positions[station_id] = {"name": name.strip(), "latitude": float(latitude),
+                                         "longitude": float(longitude), "source": "manual",
+                                         "updated_at": timestamp()}
+                self.store.set_setting(db, "station_positions", positions)
+                self.event(db, "MAP", "Station added: " + name.strip())
+            elif action == "remove_station":
+                station_id = payload.get("station_id")
+                positions = self.store.setting(db, "station_positions", None) or {}
+                if station_id == "local" or station_id not in positions:
+                    raise InvalidAction("Unknown station.")
+                del positions[station_id]
+                self.store.set_setting(db, "station_positions", positions)
+                self.event(db, "MAP", "Station removed")
             elif action == "set_auto_location":
                 enabled = payload.get("enabled")
                 interval = payload.get("interval_minutes", DEFAULT_AUTO_LOCATION["interval_minutes"])
@@ -151,9 +178,11 @@ class Gateway:
                 self.event(db, "SETTINGS", "Station renamed")
             elif action == "compose_message":
                 to, body = payload.get("to"), payload.get("body")
-                if to not in ("DEMO-02", "DEMO-03") or not isinstance(body, str) or not 1 <= len(body.strip()) <= 500:
-                    raise InvalidAction("Choose a test station and enter 1–500 characters.")
-                self.store.add(db, "outbox", {"to": to, "text": body.strip(), "time": timestamp(), "status": "Local draft — not sent"})
+                positions = self.store.setting(db, "station_positions", None) or {}
+                if to == "local" or to not in positions or not isinstance(body, str) or not 1 <= len(body.strip()) <= 500:
+                    raise InvalidAction("Choose a configured station and enter 1–500 characters.")
+                self.store.add(db, "outbox", {"to": to, "to_name": positions[to].get("name", to),
+                                              "text": body.strip(), "time": timestamp(), "status": "Local draft — not sent"})
                 self.event(db, "MESSAGE", "Test draft saved locally; no delivery")
             else:
                 raise InvalidAction("Unsupported simulation action.")

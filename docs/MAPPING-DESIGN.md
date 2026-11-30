@@ -4,7 +4,19 @@ Date: 2026-11-30. Owner requests a permanent map showing stations, live communic
 
 ## Change records (per CHANGE-CONTROL.md)
 
-### CR-20261130-device-location — status: proposed
+### CR-20261130-user-stations — status: approved (owner request 2026-11-30)
+- **Master IDs:** M01 (sample positions removed), D02 (compose recipients follow the station list). Branch feature/map-m1-leaflet, PR pending.
+- **Original plan:** M01 seeds clearly-fictional sample station positions (DEMO-02/DEMO-03) so the map has something to show; compose targets those demo stations.
+- **Proposed deviation:** Seed nothing. The station list starts empty and is entirely user-managed: Settings gains add/remove station with name + coordinates; the local station has no position until set; links and message recipients derive from configured stations. No coordinates of any kind are committed to the repository — all position data exists only in the local SQLite runtime directory (gitignored) and is generated/edited at runtime.
+- **Why and evidence:** Owner requested removal of mock data and runtime-only generation ("GitHub never stores any of the data").
+- **Alternatives:** Keep seeded samples (rejected by owner); store positions in source defaults (rejected — violates the requirement).
+- **Impact:** Removes the `DEMO-*` station concept from backend actions and UI; `add_station`/`remove_station` actions added; compose validates against configured stations; `provider.js` standalone preview updated to match. No RF, no external transmission.
+- **Tests/acceptance/rollback:** 58 tests passing locally (Windows, Python 3.14.10), including empty-start, add/remove/validation, links-require-local-position, compose-requires-station, persistence. Rollback: revert to the previous seeded model (git history).
+- **Owner decision and date:** approved by owner request, 2026-11-30.
+- **Implementation commit:** on branch feature/map-m1-leaflet (user-managed stations commit).
+- **Remaining gaps:** browser acceptance of add/remove flows; master checklist updated after merge.
+
+### CR-20261130-device-location — status: approved (owner request 2026-11-30)
 - **Master IDs:** M01 (branch), M02 (partial, pulled forward). Issue #8, branch feature/map-m1-leaflet, PR pending.
 - **Original plan:** M01 = basemap + manual/sample positions + geodesic links + toggles + offline fallback. Device location was M02 ("opt-in automatic device/GNSS/manual/paired-phone source") after authenticated peer sharing.
 - **Proposed deviation:** Implement the local-station portion of M02 inside the M1 branch: one-click "Use device location" and an opt-in "Automatically probe device location" setting (persisted, default off, 1–60 min, fail-closed on permission denial). No peer sharing, authentication or remote visibility.
@@ -12,7 +24,7 @@ Date: 2026-11-30. Owner requests a permanent map showing stations, live communic
 - **Alternatives:** Wait for M02 (blocks owner request); manual entry only (owner found it insufficient); gateway GNSS (no hardware, £0 budget).
 - **Impact:** Backend: new `auto_location` setting + validated `set_auto_location` action, `accuracy_m`/`updated_at` on station entries. UI: checkbox/interval controls in the map panel. No shared contract break beyond the documented settings/station schema extension in UI-API-CONTRACT. No RF, no external transmission. Partial overlap with the other contributor avoided (no core/state.py edits beyond the position action already in M1).
 - **Tests/acceptance/rollback:** 8 new backend tests (validation, persistence, API) + browser verification with stubbed geolocation (grant and deny paths). Rollback: remove the action and controls; setting defaults off and is inert.
-- **Owner decision and date:** pending.
+- **Owner decision and date:** approved by owner request, 2026-11-30 (position editor moved to Settings panel).
 - **Implementation commit:** 9c611a2, 25f0c85 (branch).
 - **Remaining gaps:** real permission prompt and varied-device behaviour untested; M02 sharing/auth still open.
 
@@ -29,8 +41,8 @@ Date: 2026-11-30. Owner requests a permanent map showing stations, live communic
 - **Remaining gaps:** CDN availability over time is not guaranteed; vendoring remains an option if owner prefers.
 
 ## M1 status — 2026-11-30 (master ID M01: branch implemented — not verified/accepted)
-Status: branch implemented on feature/map-m1-leaflet (not merged, not owner-accepted). Requirement ID M01 from MASTER-PLAN.md; device location recorded as CR-20261130-device-location (partial M02). All map data remains synthetic or locally entered; no peer network exists yet.
-M1 is implemented with synthetic data only: real Leaflet/OpenStreetMap basemap, manually entered station positions persisted in SQLite, geodesic links with distance/bearing computed by a new `mapping/geodesy.py` module, GPS report markers/trail from existing synthetic records, and layer toggles. The station position editor (manual entry, "Use device location" and the "Automatically probe device location" setting) lives in the Settings panel, not the map panel (owner direction 2026-11-30). Opt-in device location is also supported: a "Use device location" button requests browser geolocation (the browser permission prompt is the consent step), stores the fix with source "device", its reported accuracy in metres and an updated-at timestamp, and labels it clearly — a browser/device position may differ from the gateway position and is never shared or transmitted. An "Automatically probe device location" setting (persisted, default off, 1–60 minute interval) re-requests fixes on a timer; the enabling click carries the user gesture, unchanged fixes are skipped and permission denial disables probing (fail-closed). A local schematic SVG fallback renders when Leaflet or the tile service is unavailable (offline). Leaflet is loaded from the standard unpkg CDN with SRI integrity attributes; no files are vendored and no coordinates leave the station except the map area requested by the tile server. Positions default to clearly fictional sample coordinates; the `set_station_position` action accepts only the local or demo stations and validates ranges. RX/TX rings and the uncertainty area remain illustrative demo circles, not computed coverage (M4+). Map data travels inside the existing status snapshot (`stations`, `links` keys) so the provider contract is unchanged. Next: M2 authenticated peer location sharing.
+Status: branch implemented on feature/map-m1-leaflet (merged to develop per owner instruction 2026-11-30; verification/acceptance pending). Requirement ID M01 from MASTER-PLAN.md. Deviations recorded: CR-20261130-user-stations (no seeded sample data; user-managed station list; nothing location-related committed to the repository), CR-20261130-device-location (partial M02), CR-20261130-leaflet-cdn.
+M1 scope implemented: real Leaflet/OpenStreetMap basemap with offline SVG fallback; user-managed stations (add/remove, name + coordinates) persisted only in the local SQLite runtime directory; geodesic links with distance/bearing from the stdlib-only `mapping/geodesy.py` (spherical approximation, labelled); GPS report markers/trail from the simulation tools; layer toggles; position editor (manual entry, "Use device location", opt-in auto-probe) in the Settings panel. No seeded coordinates exist anywhere in the source tree. Next: M2 authenticated peer location sharing.
 
 ## Map layers and semantics
 - Station markers: fixed/manual or opt-in device location, source, accuracy, last updated, stationary/mobile. Station sends its own coordinates to authenticated peers, never infer exact location from IP. Browser geolocation requires permission/secure context and represents browser device, not necessarily remote gateway; use gateway-local GNSS/OS position, manually configured coordinates, or deliberately paired phone. IP geolocation is coarse optional fallback only and may be wrong with VPN/mobile. No auto collection until opted in.

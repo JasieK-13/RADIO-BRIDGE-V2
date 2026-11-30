@@ -8,7 +8,9 @@ def test_state_and_persistence(tmp_path):
     station_id = gateway.snapshot()["station"]["id"]
     gateway.dispatch("rename", {"name": "HOME"})
     gateway.dispatch("simulate_sms", {})
-    gateway.dispatch("compose_message", {"to": "DEMO-02", "body": "test"})
+    gateway.dispatch("add_station", {"name": "Alpha", "latitude": 1.0, "longitude": 1.0})
+    peer = gateway.snapshot()["stations"][-1]["id"]
+    gateway.dispatch("compose_message", {"to": peer, "body": "test"})
     gateway.dispatch("simulate_rx", {})
     gateway.stop()
     fresh = Gateway(tmp_path).snapshot()
@@ -16,6 +18,7 @@ def test_state_and_persistence(tmp_path):
     assert fresh["receiver"]["state"] == "Idle"
     assert fresh["messages"][0]["text"] == "!weather"
     assert fresh["outbox"][0]["status"] == "Local draft — not sent"
+    assert fresh["outbox"][0]["to"] == peer
     assert fresh["transmitter"]["enabled"] is False
 
 def test_fault_and_invalid_actions(tmp_path):
