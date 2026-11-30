@@ -49,6 +49,7 @@ from .protocol import (
     validate,
 )
 from .wan import summary as wan_summary
+from .voice import Voice, CAP
 from .udp_path import open_path as open_udp_path
 from .wan_direct import (DISABLED_STATUS, RENEW_SECONDS, STUN_DEFAULT_HOST,
                          STUN_DEFAULT_PORT, STUN_DISABLED, WanDirect)
@@ -57,7 +58,7 @@ log = logging.getLogger("radio_bridge.net")
 
 # Capabilities advertised by this milestone's control plane. Honest, minimal.
 # peer_text is the temporary smoke facility (CR-20261130-peer-text-smoke).
-CAPABILITIES = ["control_v1", "peer_text"]
+CAPABILITIES = ["control_v1", "peer_text", CAP]
 
 # Auto-add cap for LAN discovery (CR-20261130-lan-autoadd); mirrors state.MAX_PEERS.
 MAX_PEERS = 20
@@ -102,6 +103,7 @@ class LinkManager:
         self._status_cache = {"state": "Disabled", "port": None,
                               "local_fingerprint": None, "peers": []}
         self._cache_lock = threading.Lock()
+        self.voice = Voice(self)
 
     # -- public API ---------------------------------------------------------
 
@@ -142,6 +144,7 @@ class LinkManager:
         self._refresh()
 
     async def stop(self):
+        self.voice.detach()
         self._listening = False
         if self._wan_renew_task is not None:
             self._wan_renew_task.cancel()
