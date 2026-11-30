@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 from threading import RLock
 from uuid import uuid4
 from .paths import data_dir
+from .receive import reduce_receive
+from ..decoders.mock import ACTIONS, MockAdapter
 from ..storage.database import Store
 
 def timestamp():
@@ -16,6 +18,7 @@ class Gateway:
         self.store = Store((directory or data_dir()) / "radio_bridge.db")
         self.lock = RLock()
         self.receiver = "Idle"
+        self.adapter = MockAdapter()
         with self.store.connect() as db:
             if not self.store.setting(db, "station_id", None):
                 self.store.set_setting(db, "station_id", "LOCAL-" + uuid4().hex[:8])
@@ -42,25 +45,16 @@ class Gateway:
     def dispatch(self, action, payload):
         with self.lock, self.store.connect() as db:
             next_rx = self.receiver
-            if action == "simulate_rx":
-                if self.receiver == "Fault (demo)":
-                    raise InvalidAction("Reset simulated receiver before starting RX.")
-                next_rx = "Receiving (demo)"
-                self.event(db, "RX", "Synthetic DMR voice call started")
-            elif action in ("end_rx", "reset_rx"):
-                if action == "end_rx" and self.receiver != "Receiving (demo)":
-                    raise InvalidAction("No simulated call active.")
-                next_rx = "Idle"
-                self.event(db, "RX" if action == "end_rx" else "SYSTEM", "Synthetic call ended" if action == "end_rx" else "Mock receiver reset")
-            elif action == "simulate_fault":
-                next_rx = "Fault (demo)"
-                self.event(db, "FAULT", "Synthetic decoder failure; RF remains disabled")
-            elif action == "simulate_sms":
-                self.store.add(db, "messages", {"from": "TEST-100", "text": "!weather", "time": timestamp()})
-                self.event(db, "SMS", "Synthetic command received")
-            elif action == "simulate_gps":
-                self.store.add(db, "positions", {"radio": "TEST-100", "latitude": 0.123456, "longitude": 0.654321, "time": timestamp()})
-                self.event(db, "GPS", "Synthetic location report received")
+            if action in ACTIONS:
+                try:
+                    received = self.adapter.read_event(action)
+                    result = reduce_receive(self.receiver, received)
+                except ValueError as exc:
+                    raise InvalidAction(str(exc)) from exc
+                next_rx = result.receiver
+                if result.record_category:
+                    self.store.add(db, result.record_category, result.record)
+                self.event(db, result.log_kind, result.log_text)
             elif action == "rename":
                 name = payload.get("name")
                 if not isinstance(name, str) or not 1 <= len(name.strip()) <= 32 or not name.strip().isprintable():
