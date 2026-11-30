@@ -73,7 +73,7 @@ def configure_socket(sock):
     sock.settimeout(5)
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
-def receive(sd, local, peer, port, output):
+def receive(sd, local, peer, port, output, *, transport_label="Tailscale"):
     if output < 0:
         raise ValueError("Choose a physical audio output")
     info = sd.query_devices(output)
@@ -92,7 +92,7 @@ def receive(sd, local, peer, port, output):
         server.bind((local,port))
         server.listen(1)
         server.settimeout(180)
-        print("Station 2 listening on Tailscale only:", local, port, flush=True)
+        print(f"Station 2 listening on {transport_label} only:", local, port, flush=True)
         print("Share this one-time code privately:",token,flush=True)
         print("Waiting for Station 1 (3 minutes maximum).",flush=True)
         conn, addr = server.accept()
