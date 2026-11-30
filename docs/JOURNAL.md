@@ -199,3 +199,11 @@ Checksums on the LAN page regenerated. Protocol remains v2; relay, advertisement
 Hub restarted from source at the same commit (UPnP mapping recreated, Full Cone). Download page regenerated.
 
 **UDP hole-punch concept (owner request 2026-11-30):** `--udp-path` binds a UDP socket, learns its public endpoint with STUN on that socket, swaps endpoint + token over the authenticated link and probes both directions. Only datagrams carrying the token published over TLS are accepted, so scanners and stale endpoints are ignored; only probes/replies flow. Status `udp {state, rtt_ms, addr}` and a NETWORK event on open. This proves traversal on real networks without touching the control channel; DTLS/ICE remains a separate, dependency-gated change.
+
+**UDP hole-punch concept builds (2026-11-30):** `--udp-path` probe, rebuilt from `4f514ff`.
+- Windows exe: `radio-bridge-windows.exe` (26,252,224 bytes), SHA-256 `934e2942f207cf28d0257e2e75f63ff807d8f9b6cc4727d6317bdedfe78926db`
+- Linux AppImage: `radio-bridge-0.1.0-x86_64.AppImage` (27,228,664 bytes), SHA-256 `7b7b8da451fa5a9dd4a47cac827d0a1013a3a1457d075d9c755df3e90baa70ee`
+- Linux .deb: `radio-bridge_0.1.0_amd64.deb` (26,102,380 bytes), SHA-256 `7509048a0c4f5b10a02728c72c60d9ca09127f102ad037d1f759bc9dad91df10`
+- Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,261,738 bytes), SHA-256 `66b5f1cb222ef00d210c59b847986f3c91181971d2bbd9a45a8d81b7902cb2e9`
+- Linux one-file binary: `radio-bridge` (26,476,728 bytes), SHA-256 `1a71b71323247d055bd6a739d35f6388c83118d01c62d63f450dfe8e68716cfe`
+Run every station with `--udp-path`; Server / Peers shows `udp {state, rtt_ms, addr}` per peer. Probes only; the control link stays on TCP.
