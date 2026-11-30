@@ -1,0 +1,82 @@
+import pytest
+from fastapi.testclient import TestClient
+from radio_bridge.core.state import Gateway, InvalidAction
+from radio_bridge.mapping.geodesy import haversine_km
+from radio_bridge.web.server import create_app
+
+
+def test_default_stations_and_links(tmp_path):
+    gateway = Gateway(tmp_path)
+    snap = gateway.snapshot()
+    assert len(snap["stations"]) == 3
+    assert snap["stations"][0]["id"] == snap["station"]["id"]
+    assert snap["stations"][0]["name"] == "BASE-01"
+    assert snap["stations"][0]["source"] == "synthetic"
+    assert [s["id"] for s in snap["stations"][1:]] == ["DEMO-02", "DEMO-03"]
+    assert len(snap["links"]) == 2
+    link = snap["links"][0]
+    assert link["from"] == snap["station"]["id"]
+    assert link["to"] == "DEMO-02"
+    assert len(link["path"]) == 25
+    assert link["distance_km"] == pytest.approx(
+        round(haversine_km(51.5, -0.12, 52.9, -1.1), 1))
+    assert 0 <= link["bearing_deg"] <= 360
+    gateway.stop()
+
+
+def test_set_position_recomputes_links_and_persists(tmp_path):
+    gateway = Gateway(tmp_path)
+    gateway.dispatch("set_station_position", {"station_id": "local", "latitude": 10.0, "longitude": 20.0})
+    gateway.dispatch("set_station_position", {"station_id": "DEMO-03", "latitude": -30.0, "longitude": 140.0})
+    snap = gateway.snapshot()
+    assert snap["stations"][0]["latitude"] == 10.0
+    assert snap["stations"][0]["longitude"] == 20.0
+    assert snap["stations"][0]["source"] == "manual"
+    assert snap["stations"][2]["id"] == "DEMO-03"
+    assert snap["stations"][2]["name"] == "Station 03"
+    assert snap["stations"][2]["latitude"] == -30.0
+    assert snap["stations"][2]["source"] == "manual"
+    assert snap["links"][0]["distance_km"] == pytest.approx(
+        round(haversine_km(10.0, 20.0, 52.9, -1.1), 1))
+    assert snap["links"][1]["distance_km"] == pytest.approx(
+        round(haversine_km(10.0, 20.0, -30.0, 140.0), 1))
+    gateway.stop()
+    again = Gateway(tmp_path).snapshot()
+    assert again["stations"][0]["latitude"] == 10.0
+    assert again["stations"][2]["longitude"] == 140.0
+
+
+@pytest.mark.parametrize("payload", [
+    {"station_id": "NOPE", "latitude": 1, "longitude": 1},
+    {"station_id": "local", "latitude": 91, "longitude": 0},
+    {"station_id": "local", "latitude": 0, "longitude": 181},
+    {"station_id": "local", "latitude": True, "longitude": 0},
+    {"station_id": "local", "latitude": "51", "longitude": 0},
+    {"station_id": "local", "latitude": 0, "longitude": None},
+])
+def test_position_validation_rejects(tmp_path, payload):
+    gateway = Gateway(tmp_path)
+    with pytest.raises(InvalidAction):
+        gateway.dispatch("set_station_position", payload)
+    snap = gateway.snapshot()
+    assert snap["stations"][0]["latitude"] == 51.5
+    assert snap["stations"][0]["source"] == "synthetic"
+    gateway.stop()
+
+
+def test_position_api(tmp_path):
+    with TestClient(create_app(tmp_path), base_url="http://127.0.0.1") as client:
+        headers = {"x-radio-bridge": "local-ui"}
+        response = client.post("/api/v1/actions", json={
+            "action": "set_station_position",
+            "payload": {"station_id": "local", "latitude": 1.5, "longitude": -2.5}},
+            headers=headers)
+        assert response.status_code == 200
+        body = response.json()
+        assert body["stations"][0]["latitude"] == 1.5
+        assert body["links"][0]["path"]
+        bad = client.post("/api/v1/actions", json={
+            "action": "set_station_position",
+            "payload": {"station_id": "local", "latitude": 999, "longitude": 0}},
+            headers=headers)
+        assert bad.status_code == 400

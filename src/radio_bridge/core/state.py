@@ -5,7 +5,18 @@ from uuid import uuid4
 from .paths import data_dir
 from .receive import reduce_receive
 from ..decoders.mock import ACTIONS, MockAdapter
+from ..mapping.geodesy import great_circle_points, haversine_km, initial_bearing_deg, validate_position
 from ..storage.database import Store
+
+# Synthetic sample positions for the demo map. Clearly fictional; no real
+# locations are collected or assumed. The local station starts at
+# LOCAL_POSITION and operators can enter their own coordinates manually.
+LOCAL_POSITION = {"latitude": 51.5, "longitude": -0.12, "source": "synthetic"}
+DEMO_POSITIONS = {
+    "DEMO-02": {"latitude": 52.9, "longitude": -1.1, "source": "synthetic", "name": "Station 02"},
+    "DEMO-03": {"latitude": 50.7, "longitude": 3.0, "source": "synthetic", "name": "Station 03"},
+}
+MAP_STATION_IDS = ("local", "DEMO-02", "DEMO-03")
 
 def timestamp():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -22,6 +33,8 @@ class Gateway:
         with self.store.connect() as db:
             if not self.store.setting(db, "station_id", None):
                 self.store.set_setting(db, "station_id", "LOCAL-" + uuid4().hex[:8])
+            if not self.store.setting(db, "station_positions", None):
+                self.store.set_setting(db, "station_positions", {"local": dict(LOCAL_POSITION), **DEMO_POSITIONS})
             self.event(db, "SYSTEM", "Simulation backend started; RF output disabled")
 
     def event(self, db, kind, text):
@@ -33,14 +46,45 @@ class Gateway:
 
     def _snapshot(self, db):
         name = self.store.setting(db, "station_name", "BASE-01")
+        stations, links = self._map_data(db, name)
         return {
             "station": {"id": self.store.setting(db, "station_id", ""), "name": name},
             "mode": "simulation", "settings": {"stationName": name},
             "receiver": {"state": self.receiver, "backend": "Mock RTL-SDR"},
             "transmitter": {"state": "Disabled", "enabled": False},
             "network": {"state": "Offline", "peers": []},
+            "stations": stations,
+            "links": links,
             **{key: self.store.list(db, key) for key in ("events", "messages", "outbox", "positions")}
         }
+
+    def _map_data(self, db, local_name):
+        """Stations and geodesic links computed from stored sample positions."""
+        stored = self.store.setting(db, "station_positions", None) or {}
+        local_id = self.store.setting(db, "station_id", "")
+        local = stored.get("local") or dict(LOCAL_POSITION)
+        stations = [{"id": local_id, "name": local_name, "latitude": local["latitude"],
+                     "longitude": local["longitude"], "source": local.get("source", "synthetic")}]
+        links = []
+        for station_id in ("DEMO-02", "DEMO-03"):
+            entry = stored.get(station_id)
+            if not entry:
+                continue
+            stations.append({"id": station_id, "name": entry.get("name", station_id),
+                             "latitude": entry["latitude"], "longitude": entry["longitude"],
+                             "source": entry.get("source", "synthetic")})
+            try:
+                links.append({"from": local_id, "to": station_id,
+                              "distance_km": round(haversine_km(local["latitude"], local["longitude"],
+                                                                entry["latitude"], entry["longitude"]), 1),
+                              "bearing_deg": round(initial_bearing_deg(local["latitude"], local["longitude"],
+                                                                       entry["latitude"], entry["longitude"]), 1),
+                              "path": great_circle_points(local["latitude"], local["longitude"],
+                                                          entry["latitude"], entry["longitude"])})
+            except ValueError:
+                links.append({"from": local_id, "to": station_id,
+                              "distance_km": None, "bearing_deg": None, "path": []})
+        return stations, links
 
     def dispatch(self, action, payload):
         with self.lock, self.store.connect() as db:
@@ -55,6 +99,20 @@ class Gateway:
                 if result.record_category:
                     self.store.add(db, result.record_category, result.record)
                 self.event(db, result.log_kind, result.log_text)
+            elif action == "set_station_position":
+                station_id = payload.get("station_id")
+                latitude, longitude = payload.get("latitude"), payload.get("longitude")
+                if station_id not in MAP_STATION_IDS:
+                    raise InvalidAction("Choose the local station or a demo station.")
+                try:
+                    validate_position(latitude, longitude)
+                except ValueError as exc:
+                    raise InvalidAction(str(exc)) from exc
+                positions = self.store.setting(db, "station_positions", None) or {}
+                positions[station_id] = {"latitude": float(latitude), "longitude": float(longitude),
+                                         "source": "manual", "name": positions.get(station_id, {}).get("name", station_id)}
+                self.store.set_setting(db, "station_positions", positions)
+                self.event(db, "MAP", "Station position updated (synthetic)")
             elif action == "rename":
                 name = payload.get("name")
                 if not isinstance(name, str) or not 1 <= len(name.strip()) <= 32 or not name.strip().isprintable():
