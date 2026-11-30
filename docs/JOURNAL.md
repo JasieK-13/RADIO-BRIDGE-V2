@@ -35,6 +35,9 @@ Owner confirms RTL-SDR, SDR++ and original equipment still available. V1 source 
 ## Hybrid voice clarification
 Owner confirms original TX was an unidentified inexpensive toy-style analogue radio. V2 should bridge clear DMR voice through decoded PCM and VoIP to remote analogue FM, in either direction, alongside FM-to-FM and existing DMR SMS/GPS services. No DMR RF encoding or encryption required initially. See [hybrid voice design](HYBRID-VOICE.md). TX hardware suitability and authorization remain unverified.
 
+## 2026-11-30 — Map M1 implemented (synthetic)
+Created feature branch from develop: `mapping/geodesy.py` (pure-stdlib haversine distance, initial bearing, great-circle interpolation), backend station positions in SQLite (`set_station_position` action, validated), `stations`/`links` added to the status snapshot, and a new `map.js` replacing the static schematic: Leaflet/OSM basemap with geodesic links, GPS markers/trail, layer toggles and an offline SVG fallback. See [mapping design](MAPPING-DESIGN.md).
+
 ## V1 README supplied
 Confirmed original decoder was DSD+; FMP24 launcher, event-file parsing, n8n webhooks, inbound ACKs, alias tracking, GPS/TMS/commands and JSONL logs were documented. Revised decoder priority: use existing DSD+ first, keep DSD-FME as alternative. No live audio payload in the event file; capture decoded audio separately. See [technical reference](V1-README-REFERENCE.md).
 
