@@ -145,3 +145,11 @@ Tests: 88 passed (Windows 11, Python 3.14.10). New coverage: public peer accepte
 Built a one-file Windows client with PyInstaller 6.22.3 (`packaging/windows/build.ps1`, same flags as the Linux build): `dist/radio-bridge-windows.exe`, 26,227,147 bytes. Smoke test with `--net-port 8797` reported `Full Cone` and the public UDP endpoint, so a client "experiences STUN" without any other flag.
 
 Tests: 90 passed (Windows 11, Python 3.14.10). New tests assert the background lookup uses the configured server and that disabling it performs no lookup.
+
+**Client builds published (2026-11-30):** all builds perform the STUN lookup at startup when `--net-port` is given.
+- Windows exe: `radio-bridge-windows.exe` (26,229,329 bytes), SHA-256 `c5b0d7667e8e7a7f8e7b309c01408b2a1337fcba719e9c4d1890e331e104643e`
+- Linux AppImage: `radio-bridge-0.1.0-x86_64.AppImage` (27,204,088 bytes), SHA-256 `3eacde69c563f5c66229fa363bde415ee07007c60251ae2d2de35f60a639adf0`
+- Linux .deb: `radio-bridge_0.1.0_amd64.deb` (26,076,256 bytes), SHA-256 `538c3164b1d527de66448741bccb7d855cdabd423236d13ab91732a761bb4454`
+- Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,236,143 bytes), SHA-256 `53d759c0cffd2709c11d515128905cb3d575fe3f7509c1c9fdfc1b26aba67744`
+- Linux one-file binary: `radio-bridge` (26,450,816 bytes), SHA-256 `8d8d0d5523a63459150a9915afc54337a32060ee8cd2b202be53343a6f7a794b`
+Download page: `http://192.168.1.45:5544/` (LAN only). The Windows exe was smoke-tested with `--net-port 8797` and reported `Full Cone`; the Linux artefacts were rebuilt from the same commit.
