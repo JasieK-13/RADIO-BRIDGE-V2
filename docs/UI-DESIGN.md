@@ -11,7 +11,7 @@ Date: 2026-11-30. Owner approved modular clean rebuild, browser UI initially, Wi
 - Map: reported GPS and separate estimated coverage (later; no invented real map).
 - Commands: configurable automated responses (later).
 - Logs: diagnostic history and clear local status.
-- Settings: station identity and future adapter selection.
+- Settings: station identity, station position (manual/device/auto-probe) and future adapter selection.
 
 ## Architecture
 Static HTML/CSS/JS frontend, separate data-provider adapter. Prototype uses in-memory mock provider; future HTTP/WebSocket provider implements the same contract. No dependencies on decoder, OS or hardware in view code. Backend core independent of browser. Future native desktop UI can use the same API. Localhost-only backend by default; remote authenticated access later. No RF controls active in prototype.

@@ -82,8 +82,7 @@
       '<div class="map-layers">'+LAYER_ITEMS.map(([id,title])=>
         '<label><input type="checkbox" data-map-layer="'+id+'" '+(LAYERS[id]?"checked":"")+'> '+title+'</label>').join("")+'</div>'+
       linkReadouts(state)+
-      '<div class="map-position-edit">'+formHtml(state)+'</div>'+
-      '<small>Links are geodesic distance/bearing between synthetic positions, not RF coverage or internet routes.</small>';
+      '<small>Links are geodesic distance/bearing between synthetic positions, not RF coverage or internet routes. Station position editing lives in Settings.</small>';
   }
 
   function scheduleAttach(){
@@ -307,5 +306,5 @@
     },{enableHighAccuracy:false,timeout:10000,maximumAge:60000});
   });
 
-  window.RadioMapPreview={render,setLayer};
+  window.RadioMapPreview={render,setLayer,positionForm:formHtml};
 })();

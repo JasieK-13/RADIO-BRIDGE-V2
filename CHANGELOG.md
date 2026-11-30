@@ -13,6 +13,7 @@
 - Automatic location probing: persisted `auto_location` setting (default off, 1–60 min interval), validated `set_auto_location` action, timer-driven probes that skip unchanged fixes and disable on permission denial (8 more tests).
 - Frontend: `map.js` replaces the static schematic with a Leaflet/OpenStreetMap basemap, geodesic link paths, GPS markers/trail, layer toggles, manual position entry and an offline SVG fallback. Loaded from unpkg CDN with SRI; no vendored files. Minor app.js additions (MAP event filter, updated Map/coverage text).
 - Locally: full suite 57 passed on Windows/Python 3.14.10. `node --check` not run locally (Node unavailable on this machine); browser permission prompt and real-device acceptance pending. All positions clearly labelled synthetic; RF unaffected.
+- Station position editor moved from the map panel into the Settings panel (owner request 2026-11-30); map panel keeps basemap, toggles and link readouts.
 
 ## 2026-11-30 — Local tests and receiver preparation
 8 Python tests passed in Linux using hash-verified backend/test source. Added read-only executable discovery, direct-child process supervisor and local diagnostics API. No decoder installed/started or hardware accessed. Full browser, installer, Windows and CI verification pending. See [receiver preparation](docs/RECEIVER-PREPARATION.md). No change to approved UI or feature roadmap.
