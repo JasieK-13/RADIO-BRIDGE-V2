@@ -19,3 +19,4 @@ jobs:
       - run: node --check src/radio_bridge/web/static/provider.js
       - run: node --check src/radio_bridge/web/static/app.js
       - run: node --check src/radio_bridge/web/static/map-preview.js
+      - run: node --check src/radio_bridge/web/static/http-provider.js
