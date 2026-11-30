@@ -3,6 +3,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
+from starlette.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from ..core.state import Gateway, InvalidAction
@@ -32,11 +33,11 @@ def create_app(directory=None):
                 try:
                     parsed = urlsplit(origin)
                     if parsed.scheme != request.url.scheme or parsed.netloc != request.url.netloc:
-                        return __import__("starlette.responses", fromlist=["JSONResponse"]).JSONResponse({"detail": "Origin not allowed"}, status_code=403)
+                        return JSONResponse({"detail": "Origin not allowed"}, status_code=403)
                 except ValueError:
-                    return __import__("starlette.responses", fromlist=["JSONResponse"]).JSONResponse({"detail": "Invalid origin"}, status_code=403)
+                    return JSONResponse({"detail": "Invalid origin"}, status_code=403)
             if request.method not in ("GET", "HEAD") and request.headers.get("x-radio-bridge") != "local-ui":
-                return __import__("starlette.responses", fromlist=["JSONResponse"]).JSONResponse({"detail": "Local UI header required"}, status_code=403)
+                return JSONResponse({"detail": "Local UI header required"}, status_code=403)
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
