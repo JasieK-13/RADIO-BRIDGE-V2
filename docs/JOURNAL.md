@@ -177,3 +177,11 @@ Download page regenerated at `http://192.168.1.45:5544/`; the PC hub was restart
 - Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,249,813 bytes), SHA-256 `55ffa87127387a81d83ab6781a6bb88a4125e590e37f90fdffff6c4a020d49ba`
 - Linux one-file binary: `radio-bridge` (26,464,264 bytes), SHA-256 `701291daf9c9a1d44c80866722cac16ceea772c2f8b4041b1b9540cbcdc8c00f`
 Live check: a local client dialled the hub and reported `observed {ip: 127.0.0.1, port: 18301}`; the hub listed the connection as `seen=127.0.0.1:18301`. The real BASE-01 client was observed at `148.252.145.55:28033`. Download page regenerated.
+
+**Theme-baseline client builds (2026-11-30):** rebuilt after merging main (`2f55b54`, theme/layout) into `feature/network-net1`.
+- Windows exe: `radio-bridge-windows.exe` (26,243,339 bytes), SHA-256 `cfbacff8e1fc6daefd0b178afb46f9dbc6388d4823aeb7b934b5f66b8ceb399c`
+- Linux AppImage: `radio-bridge-0.1.0-x86_64.AppImage` (27,224,568 bytes), SHA-256 `da98b58e8a0a11554abe8fc40aa13e95ea47d12620bb1ad637804c2663dd6c0c`
+- Linux .deb: `radio-bridge_0.1.0_amd64.deb` (26,095,044 bytes), SHA-256 `ac7a8234c2f6731b32f167dc82b23c903a1f6e2703fd175197fdae394172513e`
+- Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,254,443 bytes), SHA-256 `5a6ed4ee9e7a50cdc7c0c9c3a253745c4826b6b304ccb1fd5027475743a81c04`
+- Linux one-file binary: `radio-bridge` (26,468,704 bytes), SHA-256 `0713b3d43e5e34852e5be8655de2edc66551f60b122e8578e38a22f00cd1f696`
+Checksums on the LAN page regenerated. Protocol remains v2; relay, advertisement, observed address and direct-endpoint publishing are included.
