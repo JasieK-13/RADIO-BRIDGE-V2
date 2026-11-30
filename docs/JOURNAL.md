@@ -35,6 +35,9 @@ Owner confirms RTL-SDR, SDR++ and original equipment still available. V1 source 
 ## Hybrid voice clarification
 Owner confirms original TX was an unidentified inexpensive toy-style analogue radio. V2 should bridge clear DMR voice through decoded PCM and VoIP to remote analogue FM, in either direction, alongside FM-to-FM and existing DMR SMS/GPS services. No DMR RF encoding or encryption required initially. See [hybrid voice design](HYBRID-VOICE.md). TX hardware suitability and authorization remain unverified.
 
+## 2026-11-30 — Map M1 device location (opt-in)
+Added a "Use device location" button to the map position editor: requests browser geolocation (permission prompt is the explicit consent step), applies the fix to the local station with source "device", stored accuracy in metres and an updated-at timestamp. Backend validates source ("manual"/"device") and accuracy (finite, non-negative). Tooltip and form show the applied estimate and its accuracy; device position is labelled as possibly differing from the gateway position and nothing is shared or transmitted. Tests: 49 passed locally (Windows, Python 3.14.10). Real permission-prompt and varied-device behaviour still needs on-device testing. See [mapping design](MAPPING-DESIGN.md).
+
 ## 2026-11-30 — Map M1 implemented (synthetic)
 Created feature branch from develop: `mapping/geodesy.py` (pure-stdlib haversine distance, initial bearing, great-circle interpolation), backend station positions in SQLite (`set_station_position` action, validated), `stations`/`links` added to the status snapshot, and a new `map.js` replacing the static schematic: Leaflet/OSM basemap with geodesic links, GPS markers/trail, layer toggles and an offline SVG fallback. See [mapping design](MAPPING-DESIGN.md).
 
