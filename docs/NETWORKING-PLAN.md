@@ -1,8 +1,8 @@
 # Networking stack plan — V0.4 Internet communication
 
-Date: 2026-11-30 (amended 2026-11-30 per owner requests — see §15 change records).
-Status: **proposed design — nothing implemented, no code on this branch.**
-Branch: feature/network-plan. Issue: #3. Master IDs: N01, N02, G04 (V0.4). Depends on V0.3 audio (A01/A02, issue #10, owned by the other contributor — interfaces only, no duplication).
+Date: 2026-11-30 (amended 2026-11-30 per owner requests and the network-first change record — see §15).
+Status: **proposed design — nothing implemented, no code on this branch.** Early NET-0/1 local control connectivity is now authorized to run in parallel with A01 PCM work (CR-20261130-network-first on develop); its scope and test rules are in §17a. The WAN/P2P ladder below remains proposed and needs separate security/technical review before implementation.
+Branch: feature/network-plan. Issue: #3. Master IDs: N00, N01, N02, G04 (V0.4). NET-2 media still depends on V0.3 audio (A01/A02, issue #10, owned by the other contributor — interfaces only, no duplication).
 
 ## Purpose
 
@@ -27,8 +27,9 @@ Connect Radio Bridge V2 gateways **directly to each other (P2P)** over private, 
 - **Data saving is a first-class mode.** Metered/mobile nodes can limit peer counts, disable relay service and discovery traffic, and reduce media bitrate.
 - **Real-time media, reliable control.** Audio is RTP/Opus UDP with a jitter buffer — late packets dropped, never replayed. Control/events are reliable, ordered, bounded JSON over TLS.
 - **TLS everywhere.** Control channel TLS with runtime certificates pinned by fingerprint; media SRTP keyed from the control session.
+- **Reuse vetted stacks — no bespoke crypto or NAT traversal.** Transport/security uses established implementations: Python stdlib TLS for control, GStreamer SRTP for media, and for NAT traversal standards-based candidates (RFC 8445 ICE via a maintained binding, RFC 8656 TURN via a self-hosted server such as coturn, UPnP via miniupnpc, overlay via Tailscale/WireGuard) evaluated in NET-1/early spikes — not reimplemented by us. A bespoke mechanism is adopted only if evidence shows all vetted options fail.
 - **Fail-closed.** Any disconnect, timeout, duplicate or unknown message resets call state to IDLE. Reconnect never resumes PTT automatically.
-- **£0.** GStreamer, Python stdlib TLS/sockets, free NAT tools (miniupnpc/natpmp candidates), self-hosted discovery server, Tailscale personal plan only as optional overlay fallback.
+- **£0.** GStreamer, Python stdlib TLS/sockets, free/open NAT tools (miniupnpc, coturn), self-hosted discovery server, Tailscale personal plan only as optional overlay fallback.
 - **No custom codec or raw public UDP.** Opus via GStreamer elements; SRTP via GStreamer srtp elements.
 - **Runtime-generated secrets only.** Secrets, certificates and keys are generated at runtime in the local data directory (gitignored).
 
@@ -50,7 +51,7 @@ Point-to-point links between configured peers. A node may act as a **relay** (ex
 
 ### 3.2 Reachability ladder (per link, tried in order)
 1. **Direct / public or LAN** — connect straight to the peer's configured address.
-2. **Bootstrap-assisted hole punching** — any mutually connected peer (bootstrap service, default-on) or the advertising server coordinates simultaneous UDP probes to each side's observed public endpoints. The bootstrap peer carries **no media** — it only reports endpoints and coordinates timing. Successful only against full-cone/restricted NAT; outcome reported, never assumed. If no direct path can be established and no one has opted into relay carry, the link reports `DIRECT_UNAVAILABLE` with the reason.
+2. **Bootstrap-assisted hole punching** — any mutually connected peer (bootstrap service, default-on) or the advertising server coordinates simultaneous UDP probes to each side's observed public endpoints. The bootstrap peer carries **no media** — it only reports endpoints and coordinates timing. Successful only against full-cone/restricted NAT; outcome reported, never assumed. If no direct path can be established and no one has opted into relay carry, the link reports `DIRECT_UNAVAILABLE` with the reason. **Caveat (2026-11-30 review): a punched UDP path does not by itself establish the separate TCP/TLS control channel — control reachability (direct, relay, overlay) must be solved independently, or a unified secure transport used. Punching helps media, not control.**
 3. **UPnP IGD** — node-side inbound port mapping (dynamic port, lease renewal, clean removal on shutdown). Opt-in toggle, off until needed. Candidate: miniupnpc bindings (free; license check before vendoring).
 4. **NAT-PMP / PCP** — cleaner alternative where the gateway supports it; tried automatically when the toggle is on.
 5. **Manual port forward** — operator configures the router; reachability self-check shown in UI.
@@ -62,6 +63,7 @@ Mobile connections are typically behind carrier-grade NAT: no UPnP, no NAT-PMP, 
 
 ### 3.4 Implementation notes
 - TCP control + UDP media, single-threaded selector loop per node.
+- **NAT traversal via vetted implementations, not bespoke code (2026-11-30 review):** evaluation task in NET-1/early spikes — RFC 8445 ICE through a maintained Python binding (aiortc or pylibnice candidates), RFC 8656 TURN via a self-hosted coturn instance, UPnP via the miniupnpc binding, overlay via Tailscale (or plain WireGuard). We build adapters, not a new traversal stack. Selection criteria: maintenance status, license, Windows/Linux support, £0.
 - Port mapping lifecycle: acquire → renew (before expiry) → release on shutdown/crash best-effort.
 - Reachability state per peer: DIRECT / HOLEPUNCH / UPNP / RELAY / OFFLINE, shown in the UI; during a relay-bootstrap upgrade the state reads RELAY→DIRECT in progress.
 - Two simulated nodes on one PC (separate data dirs, ports) remain the primary test harness.
@@ -161,13 +163,15 @@ Implementation: `net/floor.py` (pure reducer, unit-testable).
 - The bootstrap peer carries **no media at any time** — it reports each side's observed public endpoint and coordinates simultaneous probe timing (STUN-like assist), that is all.
 - Because it is signaling-only, it is cheap and safe to leave enabled on every node; operators may turn it off (Settings → Network → Bootstrap service).
 - It works between any two peers that share the bootstrap node as a mutual contact, or via the directory server.
+- **Deployment default note (2026-11-30 review):** the network-first change record gates bootstrap/advertising/endpoint exchange behind an explicit consent + security review for WAN use. The early NET-0/1 milestone does not implement bootstrap at all; the owner's default-on (opt-out) decision is preserved here but its deployment default is confirmed at the WAN security review. See §16.
 
 **Relay carry (opt-in, default-off)** — a node may carry another node's ongoing media stream:
 - **Relay node consent:** operator enables `relay` capability, sets max relayed peers and an allowlist, sees each relayed session's status and usage, can revoke live.
 - **Relayed node consent:** the operator of the stranded node explicitly selects a specific relay peer; being relayed is never automatic.
 - **Hop rule:** by default there are **zero media hops** — the only default data path is the direct link between the two stations. Relay carry adds exactly **one hop**, only while enabled by both sides; multi-hop relaying is explicitly out of scope for v1.
 - **Bootstrap + upgrade:** when relay carry is active, the call starts on the relay while both peers probe for a direct path in parallel (the relay also acts as bootstrap coordinator). On verified direct reachability the media path switches make-before-break (direct confirmed before the relay leg is dropped; duplicates during handover dropped by session tags + sequence numbers). If direct fails mid-call, media fails back to the relay without dropping the call.
-- **Session rules:** relayed control + media are re-originated by the relay (fresh session tags); media remains end-to-end encrypted (SRTP keys are per-call, end-to-end, exchanged inside the TLS control session) — the relay cannot listen in even while carrying the stream.
+- **Session rules:** relayed control + media are re-originated by the relay (fresh session tags); duplicated or replayed packets are dropped by session tags + sequence numbers.
+- **Trust boundary — corrected 2026-11-30 review:** the relay terminates the hop-by-hop TLS control session, so SRTP keys exchanged inside that session are visible to the relay. The earlier claim of confidentiality *against the relay* was wrong. Accurate v1 label: **the relay is a trusted carrier that can decrypt relayed media** (UI states this; operator consent implies accepting the relay). End-to-end confidentiality against an untrusted relay requires a vetted end-to-end mechanism — e.g. DTLS-SRTP end-to-end with operator-verified fingerprint binding, or carrying the stream inside a private overlay (WireGuard/Tailscale). Choosing that mechanism is part of the WAN security review; **no homegrown key-negotiation protocol**.
 - **Data saving on relays:** relayed sessions count against the relay node's limits; duration cap applies; relays may refuse with a clear `ERROR` (reason surfaced in UI).
 
 Implementation: `net/bootstrap.py` (assist protocol), `net/relay.py` (carry).
@@ -204,7 +208,8 @@ The node is internet-facing at least on its control port, so:
 
 | Stage | Scope | Exit evidence |
 |---|---|---|
-| **NET-1** | Link manager + protocol: peer settings, runtime secrets/certs, TLS handshake + pinning, HELLO/CAPS/PING, heartbeat, reconnect, peer status in snapshot/UI. NAT spike: UPnP/NAT-PMP mapping lifecycle (test router or mock); profile/limit enforcement. | Unit tests (protocol, framing, pinning, dedup, limits) + two-process tests (handshake, caps, timeout, backoff, re-HELLO, data-saver refusals). |
+| **NET-0/1 (early, N00)** | Local control connectivity per §17a: identity, mutual TLS + pinning, bounded HELLO/CAPS/PING protocol, heartbeat, reconnect, peer status in snapshot/UI. Loopback only, disabled by default. | Unit tests (protocol, framing, pinning, dedup, limits) + two-process tests (handshake, caps, timeout, backoff, re-HELLO, version/identity mismatch, garbage input). |
+| **NET-1 (WAN prep)** | Link manager extensions toward WAN: runtime cert rotation, peer shareability, NAT spike with vetted tools (miniupnpc mapping lifecycle against a test router or mock), profile/limit enforcement. After the WAN security review. | Same unit suite extended + mapping lifecycle tests; LAN binding requires review sign-off. |
 | **NET-2** | Media transport proof: SRTP/RTP/Opus between two local instances with synthetic PCM (A01 fixture); 12 kbps data-saver path. | Measured latency/jitter/loss; stale-packet rejection; silence handling; clean start/stop. |
 | **NET-3** | Floor control: offer/answer/bye, contention, mid-call disconnect → both sides IDLE, no auto-PTT. | State-machine unit tests + two-process contention/failure tests. |
 | **NET-4 (G04)** | End-to-end gate: two computers, synthetic voice both directions, outage/failover; **bootstrap assist via an ordinary third peer** (signaling-only, then direct), relay-carry path (double-consent flow, limits, duration cap, **bootstrap→direct upgrade and auto-fallback**), and, if warranted, overlay path for the vehicle/CGNAT case. Directory server optional test: register, lookup, hole-punch attempt reporting. | Bidirectional audio proven; measurements recorded (latency, loss, recovery, relay penalty, upgrade time); no physical TX. |
@@ -219,8 +224,8 @@ Each stage: scoped commits, exact test commands/platform/results, changelog/jour
 
 ## 14. Security and privacy checklist
 
-- No public endpoints beyond the two firewalled ports; default-deny everywhere else.
-- TLS pinned control channel; SRTP media keyed per call end-to-end — relays pass media without decrypting.
+- No public endpoints beyond the two firewalled ports; default-deny everywhere else. Early NET-0/1 milestone binds loopback only.
+- TLS pinned control channel (mutual, fingerprint-verified); SRTP media keyed per call. **Relay trust boundary labelled honestly: a relay that carries media can decrypt it (§8b); end-to-end confidentiality against an untrusted relay needs a vetted mechanism, chosen at WAN review.**
 - Secrets/certs generated at runtime in the local data dir; `.gitignore` excludes it; nothing secret committed.
 - Peer exchange and advertising are opt-in, signed, reviewed, rate-limited; directory server stores no location/content and is not trusted with keys.
 - Bootstrap assist carries no media and no keys — only endpoint observation and probe coordination; relay carry is double-consent with limits, allowlists and duration caps; media never hops by default.
@@ -232,6 +237,8 @@ Each stage: scoped commits, exact test commands/platform/results, changelog/jour
 - **CR-20261130-advertising-relay-datasaver — status: approved (owner request 2026-11-30).** Adds the optional advertising/discovery server with hole-punch rendezvous (§6b), data-saving profiles and per-node connection limits (§7), and double-consent relaying with allowlists, caps and duration guards (§8b). Master IDs affected: N01 (discovery), N02 (relayed link health). No master-plan scope deletion; discovery remains optional and P2P remains the default path. Rollback: disable the new toggles — the ladder and relay fallback continue to work as before. Implementation: this document; code begins in NET-1/NET-4 spikes.
 - **CR-20261130-relay-upgrade-ipfamily — status: approved (owner request 2026-11-30).** Extends the relay role with bootstrap→direct upgrade and automatic failback (§3.2 step 6, §8b), and adds per-node IPv4/IPv6 family selection with family-preference ordering and UI indication (§3.5). Master IDs affected: N01 (transport selection), N02 (path health during upgrade). Rollback: the upgrade is an additive behaviour on top of plain relay carry — disabling it leaves the previous relay fallback semantics intact; the family selector defaults to the previous behaviour (dual-stack auto). Implementation: this document; upgrade path exercised in NET-4.
 - **CR-20261130-bootstrap-any-peer — status: approved (owner request 2026-11-30).** Splits the relay role into two services: **bootstrap** (default-on, opt-out, signaling-only, any peer may assist establishing a direct link — zero media carried) and **relay carry** (opt-in, default-off, one hop maximum, double consent). Default media path is always the direct link; no hops unless both sides explicitly enable relay carry. Master IDs affected: N01 (bootstrap coordination), N02 (link establishment paths). Rollback: disable the bootstrap toggle — coordination then comes only from the directory server, as before. Implementation: this document; `net/bootstrap.py` vs `net/relay.py` separation at implementation time.
+- **CR-20261130-network-first — status: approved (owner conversation, recorded by the other contributor on develop).** Early NET-0/1 local control connectivity may proceed in parallel with A01 PCM: two isolated instances, authenticated identities, heartbeat/reconnect, bounded protocol, loopback-first, network disabled by default, vetted libraries only. WAN/P2P/rendezvous/NAT remains proposed pending separate security review. This plan's NET-1 stage is the implementation vehicle; scope and test rules in §17a. Master IDs affected: N00 (new), scheduling of N01/N02 vs A01/R01.
+- **CR-20261130-plan-review-fixes — status: approved (contributor review 2026-11-30).** Fixes from the CR-20261130-network-first review of this document: (1) relay trust boundary corrected — hop-by-hop TLS lets the relay see SRTP keys, so "relay cannot listen" was removed and the boundary is labelled honestly (§8b, §14); (2) hole-punch caveat — punched UDP does not establish the TCP/TLS control channel (§3.2); (3) NAT traversal via vetted implementations (RFC 8445 ICE, RFC 8656 TURN/coturn, miniupnpc, Tailscale/WireGuard) — no bespoke traversal or crypto (§1, §3.4); (4) bootstrap deployment default marked as confirmed at WAN security review (§8b, §16). Master IDs affected: N01, N02 (design wording only). Rollback: revert the doc text; no code was built on the incorrect claims.
 - No other deviations from ADR-001 or MASTER-PLAN.
 
 ## 16. Open decisions for the owner
@@ -243,8 +250,22 @@ Each stage: scoped commits, exact test commands/platform/results, changelog/jour
 5. Advertising server hosting: which machine runs `--directory` mode (home PC with public IP, free-tier VM, or a node with `directory` capability)?
 6. Tailscale evaluation timing: only when a real WAN/CGNAT test happens (recommended), or earlier?
 7. Relay upgrade default: bootstrap+upgrade always attempted when relayed (recommended), or opt-in per call?
+8. Bootstrap deployment default: owner asked default-on (opt-out); the network-first change record gates endpoint exchange behind consent + security review. Resolve at the WAN review which default ships. No impact on the early local milestone (bootstrap not implemented there).
+
+## 17a. Early NET-0/1 local control scope (authorized 2026-11-30, CR-20261130-network-first)
+
+Implementation branch: `feature/network-net1` from latest develop. Loopback-first, network **disabled by default** (`--net-port 0`); explicit `--net-port` enables the listener, which binds 127.0.0.1 only in this milestone (LAN/WAN needs the security review + a bind-setting change).
+
+- **Identity:** persistent station id (existing `LOCAL-xxxxxx`), per-instance runtime TLS keypair in the data dir; SHA-256 cert fingerprints are the peer trust anchor (SSH-style TOFU; operator verifies in the UI).
+- **Transport:** stdlib `asyncio` + `ssl`, TLS 1.2+, mutual authentication (both sides present certs, both sides pin the other's fingerprint), versioned HELLO/HELLO_ACK with capability flags, PING/PONG heartbeat (5 s, OFFLINE after 3 misses), exponential reconnect backoff (2 s → 60 s, jittered), re-HELLO after reconnect.
+- **Bounded protocol:** 4-byte length framing, 64 KiB max frame, JSON schema validation, per-link sequence dedup, bounded queues, rate limits; malformed/oversized input closes the link with `ERROR` and never reaches app state.
+- **Peer config:** add/remove peers (name, host, port, optional fingerprint), enable/disable, max 20; host must be loopback (127.0.0.0/8) in this milestone. No remote PTT or command execution; local admin API remains loopback-only and separate from peer transport.
+- **Status:** snapshot `network.state` = Disabled/Listening; per peer: connecting/connected/offline/refused/error, remote station id/name, protocol version, latency, last-seen. UI shows authenticated links distinctly from map stations.
+- **Tests:** protocol/framing/pinning/dedup unit tests; two-process tests — handshake + identity binding, incompatible versions, untrusted fingerprint, disconnect → offline → restart → reconnect, garbage input does not crash the listener, TX remains disabled, full existing regression.
+- NET-2 media, floor control and everything WAN stays gated as before.
 
 ## 17. Next steps
 
-1. Owner reviews this amended plan; implementation claim on issue #3 with a new `feature/network-net1` branch once V0.3 A01 (PCM contract) lands, to avoid duplicated interface work.
-2. No code on this branch beyond this document.
+1. Owner reviews this amended plan; NET-0/1 implementation proceeds on `feature/network-net1` per §17a while A01 (PCM contract, other contributor) runs in parallel; NET-2 waits for the agreed PCM contract.
+2. WAN security/technical review (vetted NAT-traversal evaluation, relay trust mechanism, bootstrap default) before any non-loopback binding, advertising or relay code.
+3. No code on this branch beyond this document.
