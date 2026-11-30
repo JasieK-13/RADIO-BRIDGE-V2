@@ -1,0 +1,13 @@
+/* PC voice strip independent of simulated RF panels. */
+#voice-console{display:flex;flex:none;align-items:center;flex-wrap:wrap;gap:5px 8px;padding:5px 7px;margin:2px 0;border:1px solid var(--edge);background:var(--panel);color:var(--text)}
+#voice-console button,#voice-console select{font:inherit;min-height:27px;padding:3px 7px}
+#voice-console select{max-width:230px;color:var(--text);background:var(--panel);border:1px solid var(--edge)}
+#voice-console label{display:flex;align-items:center;gap:4px;margin:0;color:var(--muted)}
+#voice-console input{width:auto;margin:0}
+#voice-console input[type=range]{width:75px}
+#voice-console .voice-indicator{padding:3px 6px;border:1px solid var(--edge);font-weight:bold;color:var(--muted);white-space:nowrap}
+#voice-tx.active{background:#a62d36;color:#fff;border-color:#a62d36}
+#voice-rx.active{background:#17602c;color:#fff;border-color:#17602c}
+#voice-console #voice-ptt{touch-action:none;user-select:none;font-weight:bold}
+#voice-console #voice-ptt.voice-held{background:#a62d36;color:white}
+#voice-status{font-size:11px;color:var(--muted);min-width:0}
