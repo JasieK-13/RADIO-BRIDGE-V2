@@ -18,6 +18,8 @@ from .protocol import (
     validate,
 )
 
+from .voice import CAP, MAX_AGE
+
 log = logging.getLogger("radio_bridge.net")
 
 HANDSHAKE_TIMEOUT = 10.0
@@ -66,6 +68,10 @@ class Link:
         self.pending_buffer = b""      # bytes read beyond the handshake frame
         self._queue = asyncio.Queue(MAX_OUTBOUND_QUEUE)
         self._recv_times = collections.deque()
+        self._voice_times = collections.deque()
+        self._voice_queue = collections.deque(maxlen=4)
+        self._wake = asyncio.Event()
+        self._last_voice_seq = -1
         self.closed = False
         self.close_code = None
         self.close_reason = None
@@ -86,6 +92,19 @@ class Link:
             except asyncio.QueueEmpty:
                 pass
             self._queue.put_nowait(encode(message))
+        self._wake.set()
+        return True
+
+    def send_voice(self, message):
+        if self.closed or CAP not in self.remote_caps:
+            return False
+        message = dict(message)
+        message["seq"] = self.sent_seq
+        self.sent_seq += 1
+        if message["kind"] == "end":
+            self._voice_queue = collections.deque((item for item in self._voice_queue if item[1].get("call") != message["call"]), maxlen=4)
+        self._voice_queue.append((time.monotonic(), message))
+        self._wake.set()
         return True
 
     async def write_now(self, message):
@@ -97,11 +116,25 @@ class Link:
 
     async def _pump(self):
         while not self.closed:
-            frame = await self._queue.get()
+            if not self._queue.empty():
+                frame = self._queue.get_nowait()
+            elif self._voice_queue:
+                stamp, message = self._voice_queue.popleft()
+                if time.monotonic()-stamp > MAX_AGE:
+                    continue
+                frame = encode(message)
+            else:
+                self._wake.clear()
+                await self._wake.wait()
+                continue
             if self.closed:
                 break
             self.writer.write(frame)
-            await self.writer.drain()
+            try:
+                await asyncio.wait_for(self.writer.drain(), timeout=1.0)
+            except (OSError, asyncio.TimeoutError):
+                self._fail("write_timeout", "peer write stalled")
+                return
 
     # -- inbound ------------------------------------------------------------
 
@@ -116,6 +149,20 @@ class Link:
         self.last_rx = time.monotonic()
 
     async def _handle(self, message):
+        if isinstance(message, dict) and message.get("type") == "VOICE":
+            if CAP not in self.remote_caps or validate(message) or message.get("session") != self.session:
+                return
+            now = time.monotonic()
+            while self._voice_times and self._voice_times[0] < now-1:
+                self._voice_times.popleft()
+            if len(self._voice_times) >= 35:
+                return
+            self._voice_times.append(now)
+            if message["seq"] <= self._last_voice_seq:
+                return
+            self._last_voice_seq = message["seq"]
+            self.manager.voice.incoming(self, message)
+            return
         if not self._rate_ok(time.monotonic()):
             self._fail("rate_limit", "inbound rate limit exceeded")
             raise LinkClosed("rate_limit", "inbound rate limit exceeded")
