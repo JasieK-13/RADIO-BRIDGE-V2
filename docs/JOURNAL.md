@@ -197,3 +197,5 @@ Checksums on the LAN page regenerated. Protocol remains v2; relay, advertisement
 - Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,253,387 bytes), SHA-256 `55e0830d171a9a25c9dbfd0babb60e679f3e869ac03dd6648c8018b75648fe57`
 - Linux one-file binary: `radio-bridge` (26,468,376 bytes), SHA-256 `8e71507e6fe8330fb31ed7cfe55469f7c3099f8c52a884a6c1aa80db4da48425`
 Hub restarted from source at the same commit (UPnP mapping recreated, Full Cone). Download page regenerated.
+
+**UDP hole-punch concept (owner request 2026-11-30):** `--udp-path` binds a UDP socket, learns its public endpoint with STUN on that socket, swaps endpoint + token over the authenticated link and probes both directions. Only datagrams carrying the token published over TLS are accepted, so scanners and stale endpoints are ignored; only probes/replies flow. Status `udp {state, rtt_ms, addr}` and a NETWORK event on open. This proves traversal on real networks without touching the control channel; DTLS/ICE remains a separate, dependency-gated change.

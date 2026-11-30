@@ -16,6 +16,8 @@ def main():
                         help="control listener address (loopback or private LAN/overlay only)")
     parser.add_argument("--wan-direct", action="store_true",
                         help="force a UPnP mapping (now attempted by default on a LAN bind)")
+    parser.add_argument("--udp-path", action="store_true",
+                        help="experimental: probe a direct UDP path with connected peers (probes only)")
     parser.add_argument("--no-upnp", action="store_true",
                         help="do not attempt a UPnP mapping; this station only dials out")
     parser.add_argument("--allow-public-peers", action="store_true",
@@ -60,7 +62,7 @@ def main():
                     webbrowser.open(url)
                 except Exception:
                     logging.warning("Browser could not open; use the printed URL.")
-    Server(uvicorn.Config(create_app(directory, net_port=args.net_port, net_bind=net_bind,
+    Server(uvicorn.Config(create_app(directory, net_port=args.net_port, net_bind=net_bind, udp_path=args.udp_path,
                wan_direct=args.wan_direct or not args.no_upnp, stun=not args.no_stun, stun_host=args.stun_host, stun_port=args.stun_port or None), host="127.0.0.1", port=args.port, access_log=False)).run()
 
 if __name__ == "__main__":

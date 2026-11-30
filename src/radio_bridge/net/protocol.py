@@ -24,7 +24,7 @@ MAX_STATIONS_ADVERTISED = 20
 MAX_MESSAGES_PER_WINDOW = 40
 RATE_WINDOW_SECONDS = 10.0
 MESSAGE_TYPES = ("HELLO", "CHALLENGE", "AUTH", "HELLO_ACK", "PING", "PONG", "MSG",
-                 "STATIONS", "ERROR")
+                 "STATIONS", "UDP_INFO", "ERROR")
 ERROR_CODES = (
     "unknown_peer",
     "ambiguous_peer",
@@ -88,6 +88,7 @@ _SCHEMA = {
     "PONG": {"session": str, "t_ms": (int, float), "ping_seq": int},
     "MSG": {"session": str, "msg_id": str, "body": str},
     "STATIONS": {"session": str, "stations": list},
+    "UDP_INFO": {"session": str, "ip": str, "port": int, "token": str},
     "ERROR": {"session": str, "code": str, "reason": str},
 }
 
@@ -202,6 +203,20 @@ def validate(message):
             if (not isinstance(origin_name, str) or not 1 <= len(origin_name) <= MAX_NAME_CHARS
                     or not origin_name.isprintable()):
                 return "invalid origin name"
+    if mtype == "UDP_INFO":
+        try:
+            ipaddress.ip_address(message["ip"])
+        except ValueError:
+            return "invalid udp address"
+        if not 1024 <= message["port"] <= 65535:
+            return "invalid udp port"
+        token = message["token"]
+        if len(token) != 32:
+            return "invalid udp token"
+        try:
+            int(token, 16)
+        except ValueError:
+            return "invalid udp token"
     if mtype == "STATIONS":
         stations = message["stations"]
         if len(stations) > MAX_STATIONS_ADVERTISED:

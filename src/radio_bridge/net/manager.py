@@ -49,6 +49,7 @@ from .protocol import (
     validate,
 )
 from .wan import summary as wan_summary
+from .udp_path import open_path as open_udp_path
 from .wan_direct import (DISABLED_STATUS, RENEW_SECONDS, STUN_DEFAULT_HOST,
                          STUN_DEFAULT_PORT, STUN_DISABLED, WanDirect)
 
@@ -94,6 +95,9 @@ class LinkManager:
         self._via = {}  # peer_id -> stations advertised by that peer
         self._public = {}  # peer_id -> (ip, port) published in HELLO
         self._relayed = set()  # msg_id seen while relaying (loop guard)
+        self._udp = {}  # peer_id -> UdpPath (experimental, probes only)
+        self._udp_state = {}  # peer_id -> {state, rtt_ms, addr}
+        self._udp_enabled = False
         self._observed = None  # public address the peer/hub sees for us
         self._status_cache = {"state": "Disabled", "port": None,
                               "local_fingerprint": None, "peers": []}
@@ -102,7 +106,8 @@ class LinkManager:
     # -- public API ---------------------------------------------------------
 
     async def start(self, port, bind="127.0.0.1", wan_direct=False,
-                    stun=False, stun_host=None, stun_port=None):
+                    stun=False, stun_host=None, stun_port=None,
+                    udp_path=False):
         """Begin networking. ``port`` <= 0 leaves the manager disabled."""
         self._loop = asyncio.get_running_loop()
         self._reconfig_event = asyncio.Event()
@@ -116,6 +121,7 @@ class LinkManager:
         self._bind = validate_bind_address(bind)
         self._stun_server = (stun_host or STUN_DEFAULT_HOST,
                              int(stun_port or STUN_DEFAULT_PORT))
+        self._udp_enabled = bool(udp_path)
         self._server = await asyncio.start_server(
             self._on_client, host=self._bind, port=self._port,
             ssl=self._server_ssl_context())
@@ -353,6 +359,54 @@ class LinkManager:
                     "via": [dict(v) for v in cache.get("via", [])],
                     "observed": dict(self._observed) if self._observed else None,
                     "peers": [dict(p) for p in cache["peers"]]}
+
+    async def _start_udp_path(self, peer_id):
+        if not self._udp_enabled or peer_id in self._udp:
+            return
+        try:
+            path, info = await open_udp_path(
+                peer_id, self._stun_server[0], self._stun_server[1],
+                self._on_udp_open, self._on_udp_state)
+        except Exception:  # pragma: no cover - network dependent
+            log.exception("UDP path setup failed for %s", peer_id)
+            return
+        self._udp[peer_id] = path
+        link = self.links.get(peer_id)
+        if link is None:
+            path.close()
+            self._udp.pop(peer_id, None)
+            return
+        if info.get("ip"):
+            link.send({"type": "UDP_INFO", "session": link.session,
+                       "ip": info["ip"], "port": info["port"],
+                       "token": info["token"]})
+        else:
+            log.info("UDP path for %s: no public endpoint, waiting", peer_id)
+
+    def on_udp_info(self, link, message):
+        path = self._udp.get(link.peer_id)
+        if path is None:
+            return
+        path.connect_to(message["ip"], message["port"], message["token"])
+
+    def _on_udp_open(self, peer_id, addr, rtt):
+        self._udp_state[peer_id] = {"state": "open", "rtt_ms": rtt,
+                                    "addr": "%s:%s" % (addr[0], addr[1])}
+        self._event("NETWORK", "Direct UDP path open with %s (%s:%s, %.1f ms)" % (
+            peer_id, addr[0], addr[1], rtt or 0.0))
+        self._refresh()
+
+    def _on_udp_state(self, peer_id, state, rtt):
+        current = self._udp_state.get(peer_id, {})
+        current.update({"state": state, "rtt_ms": rtt})
+        self._udp_state[peer_id] = current
+        self._refresh()
+
+    def _close_udp_path(self, peer_id):
+        path = self._udp.pop(peer_id, None)
+        if path is not None:
+            path.close()
+        self._udp_state.pop(peer_id, None)
 
     def _relay_message(self, link, destination, message):
         """Forward one hop to a directly connected station (never loops)."""
@@ -910,6 +964,9 @@ class LinkManager:
         self._event("NETWORK", "Peer link established: %s (%s, protocol %s)" % (
             peer.get("name", "?"), link.remote_id, link.remote_version))
         self._advertise()
+        if self._udp_enabled:
+            task = asyncio.create_task(self._start_udp_path(peer_id))
+            self._tasks.append(task)
         return link
 
     def on_link_closed(self, link):
@@ -918,6 +975,7 @@ class LinkManager:
             return  # replaced or already dropped
         self.links.pop(link.peer_id, None)
         self._via.pop(link.peer_id, None)
+        self._close_udp_path(link.peer_id)
         self._advertise()
         peer = self.peers.get(link.peer_id)
         if not peer or not peer.get("enabled", True):
@@ -987,6 +1045,7 @@ class LinkManager:
                 "latency_ms": runtime.get("latency_ms"),
                 "last_seen": runtime.get("last_seen"),
                 "observed": runtime.get("observed"),
+                "udp": self._udp_state.get(peer["id"]),
             })
         with self._cache_lock:
             self._status_cache = {

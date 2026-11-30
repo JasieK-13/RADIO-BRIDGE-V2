@@ -151,6 +151,15 @@ class Link:
                 self.manager.on_peer_message(self, message)
             except Exception:  # pragma: no cover - must never kill the link
                 log.exception("Peer message handler failed")
+        elif message["type"] == "UDP_INFO":
+            if message["seq"] <= self.last_rx_seq:
+                return
+            self.last_rx_seq = message["seq"]
+            self._note_rx()
+            try:
+                self.manager.on_udp_info(self, message)
+            except Exception:  # pragma: no cover - never kill the link
+                log.exception("UDP info handler failed")
         elif message["type"] == "STATIONS":
             if message["seq"] <= self.last_rx_seq:
                 return

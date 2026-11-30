@@ -638,6 +638,61 @@ def test_hub_advertises_and_relays_between_stations(tmp_path):
     asyncio.run(scenario())
 
 
+def test_udp_path_opens_between_two_endpoints():
+    from radio_bridge.net.udp_path import open_path
+
+    async def scenario():
+        opened = {}
+        states = []
+
+        def on_open(peer, addr, rtt):
+            opened[peer] = (addr, rtt)
+
+        def on_state(peer, state, rtt):
+            states.append((peer, state))
+
+        p1, i1 = await open_path("PR-1", None, 0, on_open, on_state, interval=0.05)
+        p2, i2 = await open_path("PR-2", None, 0, on_open, on_state, interval=0.05)
+        port1 = p1.transport.get_extra_info("sockname")[1]
+        port2 = p2.transport.get_extra_info("sockname")[1]
+        try:
+            p1.connect_to("127.0.0.1", port2, i2["token"])
+            p2.connect_to("127.0.0.1", port1, i1["token"])
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and not ("PR-1" in opened and "PR-2" in opened):
+                await asyncio.sleep(0.02)
+            assert p1.state == "open" and p2.state == "open"
+            assert p1.rtt_ms is not None and p2.rtt_ms is not None
+            assert opened["PR-1"][0][0] == "127.0.0.1"
+        finally:
+            p1.close()
+            p2.close()
+
+    asyncio.run(scenario())
+
+
+def test_udp_path_ignores_wrong_token():
+    from radio_bridge.net.udp_path import open_path
+
+    async def scenario():
+        states = []
+        path, info = await open_path("PR-1", None, 0, lambda *a: None,
+                                     lambda p, s, r: states.append(s), interval=0.05)
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                bogus = json.dumps({"t": "probe", "token": "0" * 32, "seq": 1}).encode()
+                sock.sendto(bogus, ("127.0.0.1", path.transport.get_extra_info("sockname")[1]))
+                await asyncio.sleep(0.2)
+                assert path.state == "waiting"
+            finally:
+                sock.close()
+        finally:
+            path.close()
+
+    asyncio.run(scenario())
+
+
 def test_challenge_signature_roundtrip_and_tamper(tmp_path):
     pem, fingerprint = load_or_create(tmp_path / "id", "LOCAL-SIG")
     cert = load_certificate(certificate_pem(pem))

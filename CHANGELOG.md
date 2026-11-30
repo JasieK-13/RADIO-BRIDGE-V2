@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-30 — UDP hole-punch probe (concept, feature/network-net1)
+- New `--udp-path`: binds a UDP socket, STUN-discovers its public endpoint on that socket, exchanges endpoint + one-time token in a `UDP_INFO` frame over the authenticated TCP link, and probes both ways. Only datagrams carrying the published token are accepted; only probe/reply traffic is exchanged.
+- Status per peer: `udp {state, rtt_ms, addr}`; `NETWORK` event when a path opens. No private data, no control frames, no media.
+- This is a proof of concept for NAT traversal; the real transport still needs the `aioice` + DTLS change record and owner approval.
+- Tests: 94 passed, including two endpoints opening a path on loopback and wrong-token rejection.
+
 ## 2026-11-30 — Multi-hop relay with loop guard (feature/network-net1, not merged)
 - Relaying is not hub-only: any station forwards a message addressed to a station it has a link to, up to 3 hops (`MAX_RELAY_HOPS`). Each station remembers recently relayed message ids, so a frame cannot loop when links form a ring.
 - Protocol validation accepts hop counts up to the limit; `hops` still starts at 0 on the origin.
