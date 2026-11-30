@@ -67,3 +67,6 @@ The owner supplied V1 README: DSD+ event-file parser with n8n hooks, GPS/TMS, al
 
 ## V0.1.0 — dashboard design preview
 Owner approved browser-first UI, swappable frontend, Windows/Linux portability, core-first development and £0 initial budget. The `develop` branch now contains a static simulation dashboard in `src/radio_bridge/web/static/`. Open `index.html` in a browser, or serve that folder locally with `python -m http.server 8765 --bind 127.0.0.1`. See [UI design](docs/UI-DESIGN.md) and [draft API contract](docs/UI-API-CONTRACT.md). No real hardware, network or backend is connected. Main remains unchanged pending review.
+
+## 2026-11-30 — Map promoted to core feature
+Owner wants a permanent map with geodesic network links, automatic opt-in station positions/sharing, separate learning RX/TX coverage, GPS trails and cooperative estimates for participating radios. See [mapping design](docs/MAPPING-DESIGN.md). Map now sits beside radio controls with layer toggles and full-width event log below. Mock geometry only: no true geographic coordinates, measured coverage, positioning or live routing yet. Map/voice are core product features; advanced mapping follows core voice milestones. No additional spending.
