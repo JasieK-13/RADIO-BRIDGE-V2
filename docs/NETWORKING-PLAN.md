@@ -23,6 +23,7 @@ Connect Radio Bridge V2 gateways **directly to each other (P2P)** over private, 
 
 - **Peer-to-peer by default.** Gateways connect directly; no central server is required for operation. An optional advertising server aids discovery and hole punching; a relay or overlay is used only when a direct path is impossible.
 - **Consent everywhere.** Advertising registration, peer exchange, relaying and being relayed are each explicitly opted in. Nothing is shared or carried automatically.
+- **Bootstrap is cooperative, default-on; relaying is opt-in, default-off.** Any peer may help two other peers establish a *direct* link (signaling + endpoint observation + probe coordination — zero media carried, opt-out toggle). Carrying another node's media stream is a separate, opt-in relay service. **Media never hops through another node by default.**
 - **Data saving is a first-class mode.** Metered/mobile nodes can limit peer counts, disable relay service and discovery traffic, and reduce media bitrate.
 - **Real-time media, reliable control.** Audio is RTP/Opus UDP with a jitter buffer — late packets dropped, never replayed. Control/events are reliable, ordered, bounded JSON over TLS.
 - **TLS everywhere.** Control channel TLS with runtime certificates pinned by fingerprint; media SRTP keyed from the control session.
@@ -35,7 +36,7 @@ Connect Radio Bridge V2 gateways **directly to each other (P2P)** over private, 
 
 Persistent runtime identity (`LOCAL-xxxxxx`, SQLite). Snapshot extension:
 
-- `capabilities`: `["voice_tx", "voice_rx", "messages", "gps_rx", "relay", "advertise", "port_forward"]` — honest flags; `voice_tx` stays a capability only until V0.5 authorizes physical output.
+- `capabilities`: `["voice_tx", "voice_rx", "messages", "gps_rx", "relay", "bootstrap", "advertise", "port_forward"]` — honest flags; `voice_tx` stays a capability only until V0.5 authorizes physical output. `bootstrap` is present by default (opt-out service); `relay` is absent until the operator enables it (opt-in media carry).
 - `protocol_version`: checked at HELLO; mismatch → link refused with a clear status.
 - **`profile`**: `"default" | "data_saver" | "mobile"` (§7). Affects limits and defaults; individual limits overridable in Settings.
 - Peer entries: `{id, name, address, port, fingerprint, status, last_seen, capabilities, shareable, via_relay}` in the Network panel and Settings (add/remove pattern as in M01).
@@ -49,11 +50,11 @@ Point-to-point links between configured peers. A node may act as a **relay** (ex
 
 ### 3.2 Reachability ladder (per link, tried in order)
 1. **Direct / public or LAN** — connect straight to the peer's configured address.
-2. **Hole punching** — when both peers are behind NAT and reachable via an advertising server or a mutual peer, attempt UDP hole punching (simultaneous probes to each other's observed public endpoints). Successful only against full-cone/restricted NAT; outcome reported, never assumed.
+2. **Bootstrap-assisted hole punching** — any mutually connected peer (bootstrap service, default-on) or the advertising server coordinates simultaneous UDP probes to each side's observed public endpoints. The bootstrap peer carries **no media** — it only reports endpoints and coordinates timing. Successful only against full-cone/restricted NAT; outcome reported, never assumed. If no direct path can be established and no one has opted into relay carry, the link reports `DIRECT_UNAVAILABLE` with the reason.
 3. **UPnP IGD** — node-side inbound port mapping (dynamic port, lease renewal, clean removal on shutdown). Opt-in toggle, off until needed. Candidate: miniupnpc bindings (free; license check before vendoring).
 4. **NAT-PMP / PCP** — cleaner alternative where the gateway supports it; tried automatically when the toggle is on.
 5. **Manual port forward** — operator configures the router; reachability self-check shown in UI.
-6. **Relay bootstrap + upgrade** — a configured reachable peer with `relay` capability carries control + media immediately so the call starts at once; in parallel the relay reports each peer's observed public endpoint (STUN-like) and the peers probe each other. When a direct path is verified (real packets both ways), media switches to it **make-before-break** and the relay path is released. If direct degrades or dies, the call fails back to the relay automatically. See §8b for consent and limits.
+6. **Relay carry (opt-in)** — only if the relay service is enabled on some reachable peer *and* the relayed node explicitly selects it (§8b). Media then flows via that one hop; bootstrap-to-direct upgrade and automatic failback apply as in §8b. **This is the only case where another node carries media — never by default.**
 7. **Overlay fallback** — Tailscale (or direct WireGuard) as last resort for CGNAT/mobile sites; same app code, different addressing.
 
 ### 3.3 CGNAT reality
@@ -117,8 +118,8 @@ An optional, self-hostable directory service so peers can find each other and co
 
 - **What it stores (registration opt-in):** station id, display name, capabilities, contact info (address/port or relay path), fingerprint, last-seen. **No location unless explicitly consented**, no audio, no message content.
 - **Server modes:** runs inside the same Python app (`--directory` mode) on any £0 box with a public address (home PC with public IP or free-tier VM), or an existing node may enable `advertise` + `directory` capabilities.
-- **Server never relays media.** It stays rendezvous-only so its bandwidth and liability stay minimal (data-saving friendly).
-- **Hole-punch coordination:** two NAT'd peers that both registered request a punch session; the server exchanges their observed public endpoints (UDP echo probes) and both sides send simultaneous packets. Outcome measured and reported; if it fails the ladder falls to UPnP/relay/overlay.
+- **Server never relays media.** It stays rendezvous-only so its bandwidth and liability stay minimal (data-saving friendly). **Bootstrap coordination may also come from any ordinary peer** (default-on bootstrap service) — the directory is only one possible coordinator, not a requirement.
+- **Hole-punch coordination:** two NAT'd peers that both registered (or share any mutual peer) request a punch session; the coordinator exchanges their observed public endpoints (UDP echo probes) and both sides send simultaneous packets. Outcome measured and reported; if it fails the ladder falls to UPnP/relay-carry/overlay.
 - **Privacy/limits:** registration is per-node opt-in; contacts are encrypted at rest on the server with a key the operator provides; lookup rate-limited; server logs contain no location or content; TLS everywhere between node and server.
 - **Trust:** the server only helps peers meet — it is not trusted with keys (fingerprints verified directly between peers), so a compromised directory cannot impersonate stations.
 
@@ -130,9 +131,9 @@ Metered/mobile nodes must be able to bound what the network costs them.
 
 - **Profile presets** (Settings → Network):
   - `default`: normal limits.
-  - `data_saver`: max 2 concurrent peers, no relay service, no advertising registration, no PEX send/receive, Opus 12 kbps, heartbeat every 30 s, no automatic reconnection beyond manual retries, directory lookups disabled.
+  - `data_saver`: max 2 concurrent peers, no relay service, **no bootstrap service**, no advertising registration, no PEX send/receive, Opus 12 kbps, heartbeat every 30 s, no automatic reconnection beyond manual retries, directory lookups disabled.
   - `mobile`: data-saver defaults plus overlay/relay preference for CGNAT.
-- **Per-node limits** (individually overridable): max P2P peers, relay service on/off, max relayed peers (default 2), relay allowlist (only these station ids may use me as relay), advertise on/off, PEX on/off.
+- **Per-node limits** (individually overridable): max P2P peers, relay service on/off, max relayed peers (default 2), relay allowlist (only these station ids may use me as relay), **bootstrap service on/off (default on)**, advertise on/off, PEX on/off.
 - **Call duration guard:** relayed sessions have a duration cap (default 30 min) to bound relay operator cost; renewal explicit.
 - Limits are enforced locally and advertised in HELLO so peers see why a connection is refused.
 
@@ -154,18 +155,22 @@ IDLE --CALL_OFFER--> OFFERED --CALL_ANSWER--> ACTIVE --CALL_BYE--> IDLE
 
 Implementation: `net/floor.py` (pure reducer, unit-testable).
 
-## 8b. Relay — opt-in on both ends (owner amendment)
+## 8b. Bootstrap and relay — two separate services (owner amendment)
 
-Relaying a peer who cannot reach anyone directly (no UPnP, no hole punch, CGNAT) is allowed **only with double consent**:
+**Bootstrap (default-on, opt-out)** — any peer may help two other peers meet directly:
+- The bootstrap peer carries **no media at any time** — it reports each side's observed public endpoint and coordinates simultaneous probe timing (STUN-like assist), that is all.
+- Because it is signaling-only, it is cheap and safe to leave enabled on every node; operators may turn it off (Settings → Network → Bootstrap service).
+- It works between any two peers that share the bootstrap node as a mutual contact, or via the directory server.
 
-- **Relay node consent:** operator enables `relay` capability, sets max relayed peers and an allowlist, sees each relayed session's status and usage in the UI, can revoke live.
-- **Relayed node consent:** the operator of the stranded node explicitly selects a specific relay peer from their configured list (or one offered by the directory); being relayed is never automatic.
-- **Bootstrap + upgrade (owner amendment):** a relayed call starts on the relay immediately while both peers probe for a direct path in parallel. The relay reports each peer's observed public endpoint (STUN-like assist). On verified direct reachability the media path switches make-before-break (direct confirmed *before* the relay leg is dropped; duplicate packets during handover are dropped by session tags + sequence numbers). If the direct path fails mid-call, media fails back to the relay without dropping the call. The relay therefore serves as bootstrap, upgrade-assist and fallback — but only ever carries media while actually needed.
+**Relay carry (opt-in, default-off)** — a node may carry another node's ongoing media stream:
+- **Relay node consent:** operator enables `relay` capability, sets max relayed peers and an allowlist, sees each relayed session's status and usage, can revoke live.
+- **Relayed node consent:** the operator of the stranded node explicitly selects a specific relay peer; being relayed is never automatic.
+- **Hop rule:** by default there are **zero media hops** — the only default data path is the direct link between the two stations. Relay carry adds exactly **one hop**, only while enabled by both sides; multi-hop relaying is explicitly out of scope for v1.
+- **Bootstrap + upgrade:** when relay carry is active, the call starts on the relay while both peers probe for a direct path in parallel (the relay also acts as bootstrap coordinator). On verified direct reachability the media path switches make-before-break (direct confirmed before the relay leg is dropped; duplicates during handover dropped by session tags + sequence numbers). If direct fails mid-call, media fails back to the relay without dropping the call.
 - **Session rules:** relayed control + media are re-originated by the relay (fresh session tags); media remains end-to-end encrypted (SRTP keys are per-call, end-to-end, exchanged inside the TLS control session) — the relay cannot listen in even while carrying the stream.
 - **Data saving on relays:** relayed sessions count against the relay node's limits; duration cap applies; relays may refuse with a clear `ERROR` (reason surfaced in UI).
-- **No chained relays in v1** — one hop only.
 
-Implementation: `net/relay.py`.
+Implementation: `net/bootstrap.py` (assist protocol), `net/relay.py` (carry).
 
 ## 9. Link health and reconnect (N02)
 
@@ -202,7 +207,7 @@ The node is internet-facing at least on its control port, so:
 | **NET-1** | Link manager + protocol: peer settings, runtime secrets/certs, TLS handshake + pinning, HELLO/CAPS/PING, heartbeat, reconnect, peer status in snapshot/UI. NAT spike: UPnP/NAT-PMP mapping lifecycle (test router or mock); profile/limit enforcement. | Unit tests (protocol, framing, pinning, dedup, limits) + two-process tests (handshake, caps, timeout, backoff, re-HELLO, data-saver refusals). |
 | **NET-2** | Media transport proof: SRTP/RTP/Opus between two local instances with synthetic PCM (A01 fixture); 12 kbps data-saver path. | Measured latency/jitter/loss; stale-packet rejection; silence handling; clean start/stop. |
 | **NET-3** | Floor control: offer/answer/bye, contention, mid-call disconnect → both sides IDLE, no auto-PTT. | State-machine unit tests + two-process contention/failure tests. |
-| **NET-4 (G04)** | End-to-end gate: two computers, synthetic voice both directions, outage/failover; relay path (double-consent flow, limits, duration cap, **bootstrap→direct upgrade and auto-fallback**), and, if warranted, overlay path for the vehicle/CGNAT case. Directory server optional test: register, lookup, hole-punch attempt reporting. | Bidirectional audio proven; measurements recorded (latency, loss, recovery, relay penalty, upgrade time); no physical TX. |
+| **NET-4 (G04)** | End-to-end gate: two computers, synthetic voice both directions, outage/failover; **bootstrap assist via an ordinary third peer** (signaling-only, then direct), relay-carry path (double-consent flow, limits, duration cap, **bootstrap→direct upgrade and auto-fallback**), and, if warranted, overlay path for the vehicle/CGNAT case. Directory server optional test: register, lookup, hole-punch attempt reporting. | Bidirectional audio proven; measurements recorded (latency, loss, recovery, relay penalty, upgrade time); no physical TX. |
 
 Each stage: scoped commits, exact test commands/platform/results, changelog/journal entries, PR targeting develop, full regression before/after merge.
 
@@ -218,7 +223,7 @@ Each stage: scoped commits, exact test commands/platform/results, changelog/jour
 - TLS pinned control channel; SRTP media keyed per call end-to-end — relays pass media without decrypting.
 - Secrets/certs generated at runtime in the local data dir; `.gitignore` excludes it; nothing secret committed.
 - Peer exchange and advertising are opt-in, signed, reviewed, rate-limited; directory server stores no location/content and is not trusted with keys.
-- Relaying is double-consent with limits, allowlists and duration caps.
+- Bootstrap assist carries no media and no keys — only endpoint observation and probe coordination; relay carry is double-consent with limits, allowlists and duration caps; media never hops by default.
 - Logs contain no secrets, audio content or personal data.
 
 ## 15. Change records
@@ -226,6 +231,7 @@ Each stage: scoped commits, exact test commands/platform/results, changelog/jour
 - **CR-20261130-p2p-nat-pex — status: approved (owner request 2026-11-30).** Amends the original §1/§3 plan: explicit-config-only becomes consent-based P2P with optional peer exchange; adds NAT-traversal ladder (hole punch/UPnP/NAT-PMP/manual/relay/overlay), SRTP media, firewall-hardening section. Master IDs affected: N01, N02. Rollback: original explicit-config TCP/TLS plan remains contained in §3.1/§4.
 - **CR-20261130-advertising-relay-datasaver — status: approved (owner request 2026-11-30).** Adds the optional advertising/discovery server with hole-punch rendezvous (§6b), data-saving profiles and per-node connection limits (§7), and double-consent relaying with allowlists, caps and duration guards (§8b). Master IDs affected: N01 (discovery), N02 (relayed link health). No master-plan scope deletion; discovery remains optional and P2P remains the default path. Rollback: disable the new toggles — the ladder and relay fallback continue to work as before. Implementation: this document; code begins in NET-1/NET-4 spikes.
 - **CR-20261130-relay-upgrade-ipfamily — status: approved (owner request 2026-11-30).** Extends the relay role with bootstrap→direct upgrade and automatic failback (§3.2 step 6, §8b), and adds per-node IPv4/IPv6 family selection with family-preference ordering and UI indication (§3.5). Master IDs affected: N01 (transport selection), N02 (path health during upgrade). Rollback: the upgrade is an additive behaviour on top of plain relay carry — disabling it leaves the previous relay fallback semantics intact; the family selector defaults to the previous behaviour (dual-stack auto). Implementation: this document; upgrade path exercised in NET-4.
+- **CR-20261130-bootstrap-any-peer — status: approved (owner request 2026-11-30).** Splits the relay role into two services: **bootstrap** (default-on, opt-out, signaling-only, any peer may assist establishing a direct link — zero media carried) and **relay carry** (opt-in, default-off, one hop maximum, double consent). Default media path is always the direct link; no hops unless both sides explicitly enable relay carry. Master IDs affected: N01 (bootstrap coordination), N02 (link establishment paths). Rollback: disable the bootstrap toggle — coordination then comes only from the directory server, as before. Implementation: this document; `net/bootstrap.py` vs `net/relay.py` separation at implementation time.
 - No other deviations from ADR-001 or MASTER-PLAN.
 
 ## 16. Open decisions for the owner
@@ -233,7 +239,7 @@ Each stage: scoped commits, exact test commands/platform/results, changelog/jour
 1. Control-auth mechanism within TLS: self-signed + pinned fingerprints (recommended) vs CA setup — decided in NET-1 spike.
 2. Floor default: automatic on RX start (recommended); browser PTT later.
 3. UPnP default: off (recommended); NAT-PMP/PCP tried first when enabled.
-4. Relay default: off for both roles (recommended — double opt-in); allowlist default empty (only explicitly-added stations may be relayed).
+4. Relay carry default: off (recommended — double opt-in, one hop max); **bootstrap service default: on** (recommended — signaling-only, opt-out per node); allowlist default empty (only explicitly-added stations may be relayed).
 5. Advertising server hosting: which machine runs `--directory` mode (home PC with public IP, free-tier VM, or a node with `directory` capability)?
 6. Tailscale evaluation timing: only when a real WAN/CGNAT test happens (recommended), or earlier?
 7. Relay upgrade default: bootstrap+upgrade always attempted when relayed (recommended), or opt-in per call?
