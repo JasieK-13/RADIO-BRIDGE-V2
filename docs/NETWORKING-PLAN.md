@@ -53,17 +53,28 @@ Point-to-point links between configured peers. A node may act as a **relay** (ex
 3. **UPnP IGD** — node-side inbound port mapping (dynamic port, lease renewal, clean removal on shutdown). Opt-in toggle, off until needed. Candidate: miniupnpc bindings (free; license check before vendoring).
 4. **NAT-PMP / PCP** — cleaner alternative where the gateway supports it; tried automatically when the toggle is on.
 5. **Manual port forward** — operator configures the router; reachability self-check shown in UI.
-6. **Relay fallback** — a configured reachable peer with `relay` capability carries control + media (§7 rules). Latency penalty measured and shown.
+6. **Relay bootstrap + upgrade** — a configured reachable peer with `relay` capability carries control + media immediately so the call starts at once; in parallel the relay reports each peer's observed public endpoint (STUN-like) and the peers probe each other. When a direct path is verified (real packets both ways), media switches to it **make-before-break** and the relay path is released. If direct degrades or dies, the call fails back to the relay automatically. See §8b for consent and limits.
 7. **Overlay fallback** — Tailscale (or direct WireGuard) as last resort for CGNAT/mobile sites; same app code, different addressing.
 
 ### 3.3 CGNAT reality
-Mobile connections are typically behind carrier-grade NAT: no UPnP, no NAT-PMP, no inbound ports. For vehicle stations, relay or overlay is first-class, not an afterthought.
+Mobile connections are typically behind carrier-grade NAT: no UPnP, no NAT-PMP, no inbound ports. For vehicle stations, relay or overlay is first-class, not an afterthought. Where IPv6 is present this changes — see §3.5.
 
 ### 3.4 Implementation notes
 - TCP control + UDP media, single-threaded selector loop per node.
 - Port mapping lifecycle: acquire → renew (before expiry) → release on shutdown/crash best-effort.
-- Reachability state per peer: DIRECT / HOLEPUNCH / UPNP / RELAY / OFFLINE, shown in the UI.
+- Reachability state per peer: DIRECT / HOLEPUNCH / UPNP / RELAY / OFFLINE, shown in the UI; during a relay-bootstrap upgrade the state reads RELAY→DIRECT in progress.
 - Two simulated nodes on one PC (separate data dirs, ports) remain the primary test harness.
+
+### 3.5 Address families — IPv4/IPv6 control (owner amendment)
+
+Operators can enable/disable each family per node (Settings → Network):
+
+- `"auto"` (default, prefer IPv6), `"ipv4_only"`, `"ipv6_only"`, `"auto_prefer_ipv4"`.
+- DNS resolves A/AAAA per the setting; connections try candidate families in preference order with a bounded timeout before the next.
+- **IPv6 is the simplest direct path** — no NAT in the way, no ladder needed beyond firewall + TLS. Two v6 peers connect directly, always (firewall permitting).
+- IPv4 uses the §3.2 ladder. Mixed families (one v6-only, one v4-only) are not directly connectable — the UI warns and the relay/overlay path is offered.
+- The active family per link is shown in the Network panel (e.g. `via IPv6 direct` / `via IPv4 upnp`).
+- Data-saver mode may prefer IPv6 to avoid relay costs.
 
 Implementation: `net/transport.py`, `net/nat.py` (mapping, hole-punch probing, status).
 
@@ -149,7 +160,8 @@ Relaying a peer who cannot reach anyone directly (no UPnP, no hole punch, CGNAT)
 
 - **Relay node consent:** operator enables `relay` capability, sets max relayed peers and an allowlist, sees each relayed session's status and usage in the UI, can revoke live.
 - **Relayed node consent:** the operator of the stranded node explicitly selects a specific relay peer from their configured list (or one offered by the directory); being relayed is never automatic.
-- **Session rules:** relayed control + media are re-originated by the relay (fresh session tags); the relay does not decode audio content but must pass SRTP payloads — media remains end-to-end encrypted between the two stations, the relay cannot listen in (media keys are per-call, end-to-end, exchanged inside the TLS control session).
+- **Bootstrap + upgrade (owner amendment):** a relayed call starts on the relay immediately while both peers probe for a direct path in parallel. The relay reports each peer's observed public endpoint (STUN-like assist). On verified direct reachability the media path switches make-before-break (direct confirmed *before* the relay leg is dropped; duplicate packets during handover are dropped by session tags + sequence numbers). If the direct path fails mid-call, media fails back to the relay without dropping the call. The relay therefore serves as bootstrap, upgrade-assist and fallback — but only ever carries media while actually needed.
+- **Session rules:** relayed control + media are re-originated by the relay (fresh session tags); media remains end-to-end encrypted (SRTP keys are per-call, end-to-end, exchanged inside the TLS control session) — the relay cannot listen in even while carrying the stream.
 - **Data saving on relays:** relayed sessions count against the relay node's limits; duration cap applies; relays may refuse with a clear `ERROR` (reason surfaced in UI).
 - **No chained relays in v1** — one hop only.
 
@@ -190,14 +202,14 @@ The node is internet-facing at least on its control port, so:
 | **NET-1** | Link manager + protocol: peer settings, runtime secrets/certs, TLS handshake + pinning, HELLO/CAPS/PING, heartbeat, reconnect, peer status in snapshot/UI. NAT spike: UPnP/NAT-PMP mapping lifecycle (test router or mock); profile/limit enforcement. | Unit tests (protocol, framing, pinning, dedup, limits) + two-process tests (handshake, caps, timeout, backoff, re-HELLO, data-saver refusals). |
 | **NET-2** | Media transport proof: SRTP/RTP/Opus between two local instances with synthetic PCM (A01 fixture); 12 kbps data-saver path. | Measured latency/jitter/loss; stale-packet rejection; silence handling; clean start/stop. |
 | **NET-3** | Floor control: offer/answer/bye, contention, mid-call disconnect → both sides IDLE, no auto-PTT. | State-machine unit tests + two-process contention/failure tests. |
-| **NET-4 (G04)** | End-to-end gate: two computers, synthetic voice both directions, outage/failover; relay path (double-consent flow, limits, duration cap) and, if warranted, overlay path for the vehicle/CGNAT case. Directory server optional test: register, lookup, hole-punch attempt reporting. | Bidirectional audio proven; measurements recorded (latency, loss, recovery, relay penalty); no physical TX. |
+| **NET-4 (G04)** | End-to-end gate: two computers, synthetic voice both directions, outage/failover; relay path (double-consent flow, limits, duration cap, **bootstrap→direct upgrade and auto-fallback**), and, if warranted, overlay path for the vehicle/CGNAT case. Directory server optional test: register, lookup, hole-punch attempt reporting. | Bidirectional audio proven; measurements recorded (latency, loss, recovery, relay penalty, upgrade time); no physical TX. |
 
 Each stage: scoped commits, exact test commands/platform/results, changelog/journal entries, PR targeting develop, full regression before/after merge.
 
 ## 13. UI impact (minor, within locked design)
 
 - Network panel: live peer rows (name, status LED, path: direct/holepunch/UPnP/relay, latency, last-seen).
-- Settings → Network: Peers add/remove (address, fingerprint acceptance, shareable toggle), relay toggle + allowlist + max peers, advertise toggle, data-saver profile selector, UPnP opt-in with status.
+- Settings → Network: Peers add/remove (address, fingerprint acceptance, shareable toggle), relay toggle + allowlist + max peers, advertise toggle, data-saver profile selector, UPnP opt-in with status, **IPv4/IPv6 family selector**.
 - Directory mode: status shown only when enabled; no redesign; RF/TX safety indicators unchanged.
 
 ## 14. Security and privacy checklist
@@ -213,6 +225,7 @@ Each stage: scoped commits, exact test commands/platform/results, changelog/jour
 
 - **CR-20261130-p2p-nat-pex — status: approved (owner request 2026-11-30).** Amends the original §1/§3 plan: explicit-config-only becomes consent-based P2P with optional peer exchange; adds NAT-traversal ladder (hole punch/UPnP/NAT-PMP/manual/relay/overlay), SRTP media, firewall-hardening section. Master IDs affected: N01, N02. Rollback: original explicit-config TCP/TLS plan remains contained in §3.1/§4.
 - **CR-20261130-advertising-relay-datasaver — status: approved (owner request 2026-11-30).** Adds the optional advertising/discovery server with hole-punch rendezvous (§6b), data-saving profiles and per-node connection limits (§7), and double-consent relaying with allowlists, caps and duration guards (§8b). Master IDs affected: N01 (discovery), N02 (relayed link health). No master-plan scope deletion; discovery remains optional and P2P remains the default path. Rollback: disable the new toggles — the ladder and relay fallback continue to work as before. Implementation: this document; code begins in NET-1/NET-4 spikes.
+- **CR-20261130-relay-upgrade-ipfamily — status: approved (owner request 2026-11-30).** Extends the relay role with bootstrap→direct upgrade and automatic failback (§3.2 step 6, §8b), and adds per-node IPv4/IPv6 family selection with family-preference ordering and UI indication (§3.5). Master IDs affected: N01 (transport selection), N02 (path health during upgrade). Rollback: the upgrade is an additive behaviour on top of plain relay carry — disabling it leaves the previous relay fallback semantics intact; the family selector defaults to the previous behaviour (dual-stack auto). Implementation: this document; upgrade path exercised in NET-4.
 - No other deviations from ADR-001 or MASTER-PLAN.
 
 ## 16. Open decisions for the owner
@@ -223,6 +236,7 @@ Each stage: scoped commits, exact test commands/platform/results, changelog/jour
 4. Relay default: off for both roles (recommended — double opt-in); allowlist default empty (only explicitly-added stations may be relayed).
 5. Advertising server hosting: which machine runs `--directory` mode (home PC with public IP, free-tier VM, or a node with `directory` capability)?
 6. Tailscale evaluation timing: only when a real WAN/CGNAT test happens (recommended), or earlier?
+7. Relay upgrade default: bootstrap+upgrade always attempted when relayed (recommended), or opt-in per call?
 
 ## 17. Next steps
 
