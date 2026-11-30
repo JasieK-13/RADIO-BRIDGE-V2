@@ -9,6 +9,7 @@ import ipaddress
 import json
 import os
 import struct
+from .voice import valid_voice
 
 # Protocol version; env override exists only so tests can force a mismatch.
 PROTOCOL_VERSION = int(os.environ.get("RADIO_BRIDGE_NET_PROTOCOL", "2"))
@@ -24,7 +25,7 @@ MAX_STATIONS_ADVERTISED = 20
 MAX_MESSAGES_PER_WINDOW = 40
 RATE_WINDOW_SECONDS = 10.0
 MESSAGE_TYPES = ("HELLO", "CHALLENGE", "AUTH", "HELLO_ACK", "PING", "PONG", "MSG",
-                 "STATIONS", "UDP_INFO", "ERROR")
+                 "STATIONS", "UDP_INFO", "VOICE", "ERROR")
 ERROR_CODES = (
     "unknown_peer",
     "ambiguous_peer",
@@ -89,6 +90,7 @@ _SCHEMA = {
     "MSG": {"session": str, "msg_id": str, "body": str},
     "STATIONS": {"session": str, "stations": list},
     "UDP_INFO": {"session": str, "ip": str, "port": int, "token": str},
+    "VOICE": {"session": str, "kind": str, "call": str},
     "ERROR": {"session": str, "code": str, "reason": str},
 }
 
@@ -121,6 +123,8 @@ def validate(message):
             ok = isinstance(value, expected)
         if not ok:
             return "invalid field: %s" % field
+    if mtype == "VOICE":
+        return valid_voice(message)
     if mtype in ("HELLO", "HELLO_ACK"):
         if not message["station_id"].isprintable() or not 1 <= len(message["station_id"]) <= MAX_STATION_ID_CHARS:
             return "invalid station id"
