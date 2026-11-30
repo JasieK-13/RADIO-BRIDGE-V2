@@ -22,6 +22,18 @@ docker run --rm -v "D:/documents/DMR-BRIGE:/src" -w /src ubuntu:22.04 \
 `packaging/linux/build.sh` is the same procedure for a native Ubuntu 22.04
 host with Python 3.12 available.
 
+A Debian installer (.deb) can be produced from a built binary with
+`packaging/linux/build-deb.sh` (runs in Ubuntu 22.04):
+
+```sh
+docker run --rm -v "D:/documents/DMR-BRIGE:/src" -w /src ubuntu:22.04 \
+  sh /src/packaging/linux/build-deb.sh
+```
+
+The installer adds `/usr/bin/radio-bridge` plus two application-menu entries
+("Radio Bridge V2" for UI-only, "Radio Bridge V2 (LAN trial)" with the peer
+listener on port 8766); data and keys are still created per user at runtime.
+
 The script installs dependencies, builds with PyInstaller (`--onefile`),
 runs a local smoke test (`--port 8795 --net-port 8796`, status endpoint) and
 leaves the binary at `dist/radio-bridge`.
