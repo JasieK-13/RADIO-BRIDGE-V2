@@ -12,7 +12,7 @@
    if(source){source.disconnect();source=null;}
    if(stream){for(const track of stream.getTracks())track.stop();stream=null;}
    send({action:"stop"});
-   ptt.classList.remove("voice-held");ptt.setAttribute("aria-pressed","false");
+   ptt.classList.remove("voice-held");ptt.setAttribute("aria-pressed","false");target.disabled=!ready;
  }
  function clearPlayback(){for(const s of sources){try{s.stop();}catch{}}sources.clear();next=0;}
  function updateControls(s){
@@ -68,9 +68,9 @@
      const mic=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
      if(!held||token!==epoch){mic.getTracks().forEach(t=>t.stop());return;}
      stream=mic;
-     source=ctx.createMediaStreamSource(stream);node=new AudioWorkletNode(ctx,"rb-ptt",{numberOfInputs:1,numberOfOutputs:0});
+     source=ctx.createMediaStreamSource(stream);node=new AudioWorkletNode(ctx,"rb-ptt",{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
      node.port.onmessage=e=>{if(held&&active&&socket?.readyState===WebSocket.OPEN&&socket.bufferedAmount<5120)socket.send(e.data);};
-     send({action:"start"});active=true;source.connect(node);
+     send({action:"start"});active=true;source.connect(node);node.connect(ctx.destination);
      timer=setTimeout(mute,60000);
    }catch(e){mute();status.textContent=e.message||"Microphone unavailable";}
  }
