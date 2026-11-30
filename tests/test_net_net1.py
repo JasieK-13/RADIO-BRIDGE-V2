@@ -199,9 +199,11 @@ def test_heartbeat_timing_rule():
 # ---------------------------------------------------------------------------
 
 def test_bind_and_lan_address_validation():
-    for good in ("127.0.0.1", "192.168.1.45", "10.1.2.3", "172.16.5.5", "0.0.0.0", "::1"):
+    for good in ("127.0.0.1", "192.168.1.45", "10.1.2.3", "172.16.5.5",
+                 "100.64.0.1", "100.127.255.254", "0.0.0.0", "::1"):
         assert validate_bind_address(good) == good
-    for bad in ("8.8.8.8", "172.32.0.1", "203.0.113.9", "example.com", ""):
+    for bad in ("8.8.8.8", "172.32.0.1", "203.0.113.9", "100.63.255.255",
+                "100.128.0.1", "example.com", ""):
         with pytest.raises(ValueError):
             validate_bind_address(bad)
 

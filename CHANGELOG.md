@@ -11,6 +11,7 @@
 - **WAN scaffolding** (CR-20261130-wan-scaffold, owner-requested): the snapshot and Server / Peers tab describe the planned WAN capabilities (public binding, NAT traversal, discovery, relay, data saver, IP family) as **disabled**; no WAN code path exists and nothing can be switched on.
 - **LAN auto-discovery** (CR-20261130-lan-discovery, owner-requested): when the peer listener is bound to a private LAN address, instances announce on UDP 8767 and appear in **Server / Peers → Discovered on LAN**; the announced TLS fingerprint becomes the pin and TLS verifies it. Entries expire after 20 s. Requires inbound UDP 8767 in each firewall.
 - **Auto-add and challenge** (CR-20261130-lan-autoadd, owner-requested): discovered LAN peers are added automatically with the announced fingerprint pinned, then the normal TLS + challenge-response handshake runs without an operator click. `verified` remains false until the operator confirms; remove a peer to suppress re-adding it for the session. LAN-only; the 20-peer cap applies.
+- **Private overlay support** (CR-20261130-overlay-addresses, owner-requested): `100.64.0.0/10` (Tailscale) is accepted alongside loopback/RFC1918 for `--net-bind` and peer hosts; WireGuard `10.x` already worked. This enables a WAN control-link trial over a private overlay with manual peer entry — no NAT traversal, rendezvous, relay or public ports. See `docs/WAN-OVERLAY-TRIAL.md`.
 
 ## 0.1.0 — in development
 - Approved classic map-first UI, simulation provider and persistent backend provider.

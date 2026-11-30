@@ -57,9 +57,10 @@ sudo ufw allow from 192.168.1.45 to any port 8766 proto tcp
 ## Expected results
 
 - Peer status `connected` on both sides within a few seconds.
-- Peers appear automatically under **Discovered on LAN** (UDP 8767 broadcast)
-  when the listener is bound to a LAN address; click **Add peer** on each side
-  (no auto-connect). Allow UDP 8767 in both firewalls.
+- Peers are **auto-added and challenged** as soon as an announcement is
+  received (UDP 8767 broadcast when bound to a LAN address); no click needed.
+  Auto-added peers are marked `(auto)` and stay `unverified` until the
+  operator confirms the fingerprint. Allow UDP 8767 in both firewalls.
 - Remote station ID equals the other instance's station ID.
 - Latency updates roughly every 5 s; disconnecting one side marks the other
   `offline` (event log: `NETWORK · Peer link lost`), and restarting reconnects
