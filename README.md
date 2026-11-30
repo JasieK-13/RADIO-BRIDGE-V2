@@ -97,3 +97,6 @@ Owner requested phone/iPad station operation, SSTV decoding/uploads and configur
 
 ## 2026-11-30 — Normalized receive pipeline
 Added typed synthetic events, initial decoder adapter, mock source and receiver state reducer integrated with gateway storage. Seven isolated Linux tests passed against hash-verified event/mock/reducer modules; full updated repository suite and PC tests pending. No real decoder or PCM/RF yet. See [receive pipeline](docs/RECEIVE-PIPELINE.md). Next: synthetic PCM and bounded audio buffering. All approved features retained.
+
+## Master plan and quality control
+[Master plan and acceptance checklist](docs/MASTER-PLAN.md) is the canonical scope/progress source. [Change control and definition of done](docs/CHANGE-CONTROL.md) is mandatory for contributors. [Shared development](docs/SHARED-DEVELOPMENT.md) coordinates branch ownership. Follow AGENTS.md; never silently deviate or mark unverified features accepted.

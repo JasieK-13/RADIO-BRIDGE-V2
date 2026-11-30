@@ -37,3 +37,9 @@ Suggested split (not assigned until contributor agrees): one contributor handles
 - JOURNAL.md and CHANGELOG.md (historical progress). ROADMAP.md includes older proposals; use this handover for latest ordering.
 
 All new work must preserve owner-approved direction and identify untested behavior. No purchases required at present.
+
+## Active collaboration coordination — 2026-11-30
+Read [shared development plan](SHARED-DEVELOPMENT.md) at the start of every session. SilvastaTheProot write access confirmed; his feature/map-m1-leaflet branch contains M1 work, not yet merged. Branch reports 49 Windows Python tests passed; independently unverified here. Our next work is issue #10 on separate feature/audio-pcm branch, avoiding shared UI/state files during M1. Dark mode approved as optional classic theme; LoRa text/GPS and experimental voice feasibility, plus optional CPU-only private test VM, recorded as proposals. Do not merge until owner review and full integration checks. Use issue/PR notes to avoid conflicting journal edits; update canonical docs after merge. This supersedes earlier proposed task split.
+
+## Canonical plan and change control
+Read [MASTER-PLAN.md](MASTER-PLAN.md) for every feature and acceptance gate, and [CHANGE-CONTROL.md](CHANGE-CONTROL.md) for deviations, quality checks and handoffs. These supersede historical phase ordering. At initial recheck map branch was six ahead/three behind develop; no open PR. No merge or new runtime code in this session. Refresh status before work.

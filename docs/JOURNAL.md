@@ -81,3 +81,6 @@ Added typed synthetic events, initial decoder adapter, mock source and receiver 
 
 ## 2026-11-30 — Collaboration onboarding
 Owner intends to invite SilvastaTheProot to collaborate with their own AI. Permission check returned none; available connector cannot send invitations; owner must invite via GitHub settings. Added AGENTS.md, CONTRIBUTING.md and docs/HANDOVER.md to develop. Proposed feature branches, PRs to develop, task claiming and review to prevent conflicts. No access change made, no branch protection configured. No code/runtime tests changed.
+
+## 2026-11-30 — Master checklist and change control
+Owner requires full plan traceability, deviations logged and approved, explicit acceptance tests and regression checks to avoid another tangled rebuild. Added MASTER-PLAN.md and CHANGE-CONTROL.md on develop; linked in AGENTS/HANDOVER/SHARED-DEVELOPMENT/ROADMAP/README. No runtime changes, tests or merges performed. Branch protection not configured by this session. Map work remains independent.
