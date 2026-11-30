@@ -81,7 +81,9 @@
   }
   function html(){
     return '<fieldset class="map-appearance"><legend>Map appearance</legend><small>Change how map overlays look. This does not change radio range or transmit settings.</small>'+
-      '<label for="map-appearance-group">Map element</label><select id="map-appearance-group">'+Object.entries(titles).map(([g,t])=>'<option value="'+g+'" '+(g===selected?"selected":"")+'>'+t+'</option>').join("")+'</select>'+
+      '<div class="appearance-picker" role="group" aria-label="Choose map element">'+
+      [["Stations",["local","configured","fake","labels"]],["Links and coverage",["links","rx","tx","estimate"]],["GPS",["gps","trail"]]].map(([label,groups])=>'<div class="appearance-category"><strong>'+label+'</strong><div class="appearance-options">'+groups.map(g=>'<button type="button" data-appearance-group="'+g+'" aria-pressed="'+(selected===g)+'">'+titles[g]+'</button>').join("")+'</div></div>').join("")+'</div>'+
+      '<h3 id="map-appearance-heading">Editing: '+titles[selected]+'</h3>'+
       '<div id="map-appearance-controls">'+controls()+'</div><div class="appearance-preview" id="map-appearance-preview">'+preview()+'</div>'+
       '<div class="actions"><button type="button" id="map-appearance-reset">Reset this element</button><button type="button" id="map-appearance-reset-all">Reset all appearance</button></div>'+
       '<small id="map-appearance-status" role="status">'+(storageOK?"Saved locally in this browser.":"Browser storage unavailable; session only.")+'</small></fieldset>';
@@ -93,6 +95,8 @@
       (p.shape?svgPoint(group,90,30):p.fill!==undefined?'<circle cx="90" cy="30" r="23" '+svgPath(group)+'/>' : '<path d="M15 45 Q90 0 165 45" '+svgPath(group)+'/>')+'</svg>';
   }
   function refreshControls(){
+    const heading=document.getElementById("map-appearance-heading");if(heading)heading.textContent="Editing: "+titles[selected];
+    if(document.querySelectorAll)for(const button of document.querySelectorAll("[data-appearance-group]"))button.setAttribute("aria-pressed",String(button.dataset.appearanceGroup===selected));
     const el=document.getElementById("map-appearance-controls");if(el)el.innerHTML=controls();
     refreshPreview();
   }
@@ -106,6 +110,7 @@
   document.addEventListener("change",e=>{
     const t=e.target;if(!t)return;
     if(t.id==="map-appearance-group"&&Object.hasOwn(defaults,t.value)){selected=t.value;refreshControls();return;}
+    if(t.dataset?.appearanceGroup&&Object.hasOwn(defaults,t.dataset.appearanceGroup)){selected=t.dataset.appearanceGroup;refreshControls();return;}
     const name=t.dataset?.appearanceField;if(!name)return;
     const v=t.type==="checkbox"?t.checked:t.type==="range"?Number(t.value):t.value;
     const valid=validate(selected,name,v);if(valid===undefined)return;
@@ -120,6 +125,8 @@
     apply();
   });
   document.addEventListener("click",e=>{
+    const group=e.target?.dataset?.appearanceGroup;
+    if(group&&Object.hasOwn(defaults,group)){selected=group;refreshControls();return;}
     if(e.target?.id==="map-appearance-reset")settings[selected]={...defaults[selected]};
     else if(e.target?.id==="map-appearance-reset-all")settings=normalize(null);
     else return;
