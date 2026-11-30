@@ -28,3 +28,6 @@ B: PCM module PR with synthetic audio and bounded buffers; merge after tests.
 C: owner PC test, decoder inventory and authorized fixture compatibility.
 D: local audio proof, two simulated stations, then real private IP voice after validation.
 E: mobile, messaging, real map peer updates, SSTV and other independent tasks. LoRa optional side project behind adapter; core DMR receive -> IP voice -> analogue FM output unchanged.
+
+## Mandatory shared tracking
+The [master checklist](MASTER-PLAN.md) is the canonical scope and delivery record. Both contributors must follow [change control](CHANGE-CONTROL.md), link requirement IDs, record deviations and material approvals, keep branch-only/integrated/verified/accepted separate, and rerun regressions after merging. Do not silently skip or remove requirements. Update the checklist on evidence, not estimates. Old roadmap notes are historical.
