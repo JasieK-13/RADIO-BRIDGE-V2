@@ -21,3 +21,6 @@ Run node --check on changed JS. Current CI workflow targets Windows and Linux; c
 
 ## Start here
 See docs/HANDOVER.md for exact current status, module locations, latest priorities and ownership boundaries. Start with a task not already claimed. Ask owner before architectural changes or purchases.
+
+## Active collaboration coordination — 2026-11-30
+Read [shared development plan](docs/SHARED-DEVELOPMENT.md) at the start of every session. SilvastaTheProot write access confirmed; his feature/map-m1-leaflet branch contains M1 work, not yet merged. Branch reports 49 Windows Python tests passed; independently unverified here. Our next work is issue #10 on separate feature/audio-pcm branch, avoiding shared UI/state files during M1. Dark mode approved as optional classic theme; LoRa text/GPS and experimental voice feasibility, plus optional CPU-only private test VM, recorded as proposals. Do not merge until owner review and full integration checks. Use issue/PR notes to avoid conflicting journal edits; update canonical docs after merge. This supersedes earlier proposed task split.
