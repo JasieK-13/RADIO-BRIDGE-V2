@@ -94,6 +94,45 @@ def test_device_payload_validation(tmp_path, payload):
     gateway.stop()
 
 
+def test_auto_location_default_persist_and_api(tmp_path):
+    gateway = Gateway(tmp_path)
+    assert gateway.snapshot()["settings"]["autoLocation"] == {"enabled": False, "interval_minutes": 5}
+    gateway.dispatch("set_auto_location", {"enabled": True, "interval_minutes": 3})
+    assert gateway.snapshot()["settings"]["autoLocation"] == {"enabled": True, "interval_minutes": 3}
+    gateway.stop()
+    assert Gateway(tmp_path).snapshot()["settings"]["autoLocation"] == {"enabled": True, "interval_minutes": 3}
+
+
+@pytest.mark.parametrize("payload", [
+    {},
+    {"enabled": "yes", "interval_minutes": 5},
+    {"enabled": True, "interval_minutes": 0},
+    {"enabled": True, "interval_minutes": 61},
+    {"enabled": True, "interval_minutes": 3.5},
+    {"enabled": True, "interval_minutes": True},
+])
+def test_auto_location_validation(tmp_path, payload):
+    gateway = Gateway(tmp_path)
+    with pytest.raises(InvalidAction):
+        gateway.dispatch("set_auto_location", payload)
+    assert gateway.snapshot()["settings"]["autoLocation"] == {"enabled": False, "interval_minutes": 5}
+    gateway.stop()
+
+
+def test_auto_location_api(tmp_path):
+    with TestClient(create_app(tmp_path), base_url="http://127.0.0.1") as client:
+        headers = {"x-radio-bridge": "local-ui"}
+        ok = client.post("/api/v1/actions", json={
+            "action": "set_auto_location", "payload": {"enabled": True, "interval_minutes": 10}},
+            headers=headers)
+        assert ok.status_code == 200
+        assert ok.json()["settings"]["autoLocation"] == {"enabled": True, "interval_minutes": 10}
+        bad = client.post("/api/v1/actions", json={
+            "action": "set_auto_location", "payload": {"enabled": True, "interval_minutes": 99}},
+            headers=headers)
+        assert bad.status_code == 400
+
+
 def test_position_api(tmp_path):
     with TestClient(create_app(tmp_path), base_url="http://127.0.0.1") as client:
         headers = {"x-radio-bridge": "local-ui"}

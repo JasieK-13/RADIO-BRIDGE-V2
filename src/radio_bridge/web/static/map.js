@@ -12,10 +12,16 @@
   let map=null,container=null,stationLayer=null,linkLayer=null,ringLayer=null,gpsLayer=null,fallbackEl=null;
   let fitted=false,lastW=0,lastH=0;
   let draftStation="local",draftLat="",draftLon="",draftsInit=false;
+  let autoKey="",autoTimer=null,probing=false,lastAutoFix=null;
   const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const fmt=(n,d)=>n==null||!Number.isFinite(n)?"—":Number(n).toFixed(d);
   const fmtAccuracy=m=>m==null||!Number.isFinite(m)?"unknown accuracy":(m>=1000?"±"+(m/1000).toFixed(1)+" km":"±"+Math.round(m)+" m");
   const stationById=(state,id)=>(state.stations||[]).find(s=>s.id===id);
+  function distanceM(lat1,lon1,lat2,lon2){
+    const r=6371000,dLat=(lat2-lat1)*Math.PI/180,dLon=(lon2-lon1)*Math.PI/180;
+    const x=dLon*Math.cos((lat1+lat2)*Math.PI/360),y=dLat;
+    return Math.sqrt(x*x+y*y)*r;
+  }
 
   function linkReadouts(state){
     return '<div class="map-link-readout">'+
@@ -24,14 +30,26 @@
       ||'<small>No links computed.</small>')+'</div>';
   }
 
+  function autoLocation(state){
+    return state.settings&&state.settings.autoLocation?state.settings.autoLocation:{enabled:false,interval_minutes:5};
+  }
+
   function deviceNote(state){
     const st=stationById(state,state.station&&state.station.id);
-    if(!st||st.source!=="device")return "";
-    return '<small>Device estimate applied · '+fmtAccuracy(st.accuracy_m)+
-      (st.updated_at?" · "+esc(st.updated_at.replace("T"," ").slice(0,19)):"")+'</small>';
+    const auto=autoLocation(state);
+    let line="";
+    if(st&&st.source==="device"){
+      line='Device estimate applied · '+fmtAccuracy(st.accuracy_m)+
+        (st.updated_at?" · "+esc(st.updated_at.replace("T"," ").slice(0,19)):"");
+    }
+    if(auto.enabled){
+      line+=(line?" · ":"")+"Auto probe every "+auto.interval_minutes+" min";
+    }
+    return line?'<small>'+line+'</small>':"";
   }
 
   function formHtml(state){
+    const auto=autoLocation(state);
     return '<form id="map-position-form" class="map-form">'+
       '<label for="map-station">Station</label>'+
       '<select id="map-station" name="station_id">'+
@@ -43,8 +61,11 @@
       '<label for="map-lon">Longitude (−180…180)</label>'+
       '<input id="map-lon" name="longitude" type="number" step="any" min="-180" max="180" value="'+esc(draftLon)+'">'+
       '<div class="actions"><button type="submit">Apply position</button><button type="button" id="map-use-device">Use device location</button></div>'+
+      '<label class="auto-row"><input type="checkbox" id="map-auto-location" '+(auto.enabled?"checked":"")+'> Automatically probe device location</label>'+
+      '<label for="map-auto-interval">Probe interval (minutes, 1–60)</label>'+
+      '<input id="map-auto-interval" name="interval" type="number" min="1" max="60" step="1" value="'+auto.interval_minutes+'">'+
       deviceNote(state)+
-      '<small>Sample data only. Device location is an estimate of this browser/device position, which may differ from the gateway position. Positions are stored locally and never shared or transmitted.</small>'+
+      '<small>Sample data only. Device location is an estimate of this browser/device position, which may differ from the gateway position. Positions are stored locally and never shared or transmitted. Denying permission disables automatic probing.</small>'+
       '</form>';
   }
 
@@ -54,6 +75,7 @@
       const local=stationById(state,state.station&&state.station.id)||state.stations[0];
       draftLat=String(local.latitude);draftLon=String(local.longitude);draftsInit=true;
     }
+    syncAutoProbe(autoLocation(state));
     scheduleAttach();
     return '<div class="map-label">Synthetic demo map — sample data</div>'+
       '<div data-map-mount></div>'+
@@ -148,6 +170,48 @@
     if(Object.prototype.hasOwnProperty.call(LAYERS,id))LAYERS[id]=Boolean(value);
   }
 
+  /* Automatic device-location probing. Opt-in only: the checkbox click carries
+     the user gesture for the browser permission prompt. Denial disables the
+     setting (fail-closed). Unchanged fixes (under ~15 m) are not re-applied. */
+  function probe(){
+    if(probing||!navigator.geolocation)return;
+    probing=true;
+    navigator.geolocation.getCurrentPosition(async pos=>{
+      probing=false;
+      const latitude=pos.coords.latitude,longitude=pos.coords.longitude;
+      if(lastAutoFix&&distanceM(lastAutoFix.lat,lastAutoFix.lon,latitude,longitude)<15)return;
+      lastAutoFix={lat:latitude,lon:longitude};
+      if(!window.RadioProvider)return;
+      try{
+        draftStation="local";draftLat=String(latitude);draftLon=String(longitude);
+        await window.RadioProvider.dispatch("set_station_position",
+          {station_id:"local",latitude,longitude,source:"device",accuracy_m:pos.coords.accuracy});
+        fitted=false;
+      }catch(err){/* next poll shows backend state; avoid alert spam */}
+    },err=>{
+      probing=false;
+      if(err.code===1){
+        const auto=autoLocation(lastState);
+        if(window.RadioProvider){
+          window.RadioProvider.dispatch("set_auto_location",
+            {enabled:false,interval_minutes:auto.interval_minutes}).catch(()=>{});
+        }
+        alert("Location permission denied — automatic probing disabled.");
+      }
+    },{enableHighAccuracy:false,timeout:10000,maximumAge:60000});
+  }
+
+  function syncAutoProbe(auto){
+    const key=auto.enabled+"|"+auto.interval_minutes;
+    if(key===autoKey)return;
+    autoKey=key;
+    if(autoTimer){clearInterval(autoTimer);autoTimer=null;}
+    if(auto.enabled&&navigator.geolocation){
+      autoTimer=setInterval(probe,Math.max(1,auto.interval_minutes)*60000);
+      probe(); // refresh once on enable/reload (works when permission is already granted)
+    }
+  }
+
   /* Offline schematic fallback: projects stored coordinates onto a small SVG.
      Clearly labelled; distances/rings are illustrative only. */
   function fallbackSvg(state){
@@ -187,6 +251,21 @@
       draftStation=e.target.value;
       const st=stationById(lastState,e.target.value==="local"?(lastState.station&&lastState.station.id):e.target.value);
       if(st){draftLat=String(st.latitude);draftLon=String(st.longitude);}
+    }else if(e.target&&e.target.id==="map-auto-location"){
+      const enabled=e.target.checked;
+      const intervalEl=document.getElementById("map-auto-interval");
+      const interval=parseInt(intervalEl&&intervalEl.value,10)||5;
+      if(!window.RadioProvider)return;
+      window.RadioProvider.dispatch("set_auto_location",{enabled,interval_minutes:interval})
+        .then(()=>{if(enabled){draftStation="local";probe();}})
+        .catch(err=>alert(err.message));
+    }else if(e.target&&e.target.id==="map-auto-interval"){
+      const interval=parseInt(e.target.value,10)||5;
+      const box=document.getElementById("map-auto-location");
+      const enabled=!!(box&&box.checked);
+      if(!window.RadioProvider)return;
+      window.RadioProvider.dispatch("set_auto_location",{enabled,interval_minutes:interval})
+        .catch(err=>alert(err.message));
     }
   });
   document.addEventListener("submit",async e=>{

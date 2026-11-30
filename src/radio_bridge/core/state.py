@@ -18,6 +18,7 @@ DEMO_POSITIONS = {
     "DEMO-03": {"latitude": 50.7, "longitude": 3.0, "source": "synthetic", "name": "Station 03"},
 }
 MAP_STATION_IDS = ("local", "DEMO-02", "DEMO-03")
+DEFAULT_AUTO_LOCATION = {"enabled": False, "interval_minutes": 5}
 
 def timestamp():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -36,6 +37,8 @@ class Gateway:
                 self.store.set_setting(db, "station_id", "LOCAL-" + uuid4().hex[:8])
             if not self.store.setting(db, "station_positions", None):
                 self.store.set_setting(db, "station_positions", {"local": dict(LOCAL_POSITION), **DEMO_POSITIONS})
+            if not self.store.setting(db, "auto_location", None):
+                self.store.set_setting(db, "auto_location", dict(DEFAULT_AUTO_LOCATION))
             self.event(db, "SYSTEM", "Simulation backend started; RF output disabled")
 
     def event(self, db, kind, text):
@@ -50,7 +53,8 @@ class Gateway:
         stations, links = self._map_data(db, name)
         return {
             "station": {"id": self.store.setting(db, "station_id", ""), "name": name},
-            "mode": "simulation", "settings": {"stationName": name},
+            "mode": "simulation", "settings": {"stationName": name,
+                                              "autoLocation": self.store.setting(db, "auto_location", dict(DEFAULT_AUTO_LOCATION))},
             "receiver": {"state": self.receiver, "backend": "Mock RTL-SDR"},
             "transmitter": {"state": "Disabled", "enabled": False},
             "network": {"state": "Offline", "peers": []},
@@ -130,6 +134,15 @@ class Gateway:
                 positions[station_id] = entry
                 self.store.set_setting(db, "station_positions", positions)
                 self.event(db, "MAP", "Station position updated (%s)" % ("device estimate" if source == "device" else "manual"))
+            elif action == "set_auto_location":
+                enabled = payload.get("enabled")
+                interval = payload.get("interval_minutes", DEFAULT_AUTO_LOCATION["interval_minutes"])
+                if type(enabled) is not bool:
+                    raise InvalidAction("Enabled must be true or false.")
+                if isinstance(interval, bool) or type(interval) is not int or not 1 <= interval <= 60:
+                    raise InvalidAction("Probe interval must be a whole number of minutes between 1 and 60.")
+                self.store.set_setting(db, "auto_location", {"enabled": enabled, "interval_minutes": interval})
+                self.event(db, "SETTINGS", "Automatic location probing " + ("enabled" if enabled else "disabled"))
             elif action == "rename":
                 name = payload.get("name")
                 if not isinstance(name, str) or not 1 <= len(name.strip()) <= 32 or not name.strip().isprintable():

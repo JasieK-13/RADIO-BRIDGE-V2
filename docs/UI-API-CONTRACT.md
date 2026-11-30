@@ -2,7 +2,7 @@
 
 The UI consumes a provider with asynchronous getState(), subscribe(listener) returning unsubscribe, and dispatch(action, payload). Simulation provider is the only implementation in the current prototype. Future provider translates requests into versioned API calls and WebSocket updates. No radio engine imports in frontend.
 
-State snapshot: station {id,name}, mode ("simulation" or "live"), receiver {state,backend}, transmitter {state,enabled}, network {state,peers}, events [{id,kind,time,text}], settings {stationName}, messages [{from,text,time}], positions [{radio,latitude,longitude,time}]. Prototype uses fictional identifiers and synthetic coordinates.
+State snapshot: station {id,name}, mode ("simulation" or "live"), receiver {state,backend}, transmitter {state,enabled}, network {state,peers}, events [{id,kind,time,text}], settings {stationName, autoLocation {enabled, interval_minutes}}, messages [{from,text,time}], positions [{radio,latitude,longitude,time}], stations [{id,name,latitude,longitude,source,accuracy_m?,updated_at?}], links [{from,to,distance_km,bearing_deg,path}]. Prototype uses fictional identifiers and synthetic coordinates; device location is opt-in via browser permission and stored locally only.
 
 Proposed HTTP: GET /api/v1/status, GET /api/v1/events, GET /api/v1/settings, PATCH /api/v1/settings, WS /api/v1/updates. Server-side validation, revisioning, authorization and safety checks required. Live PTT and RF configuration intentionally not part of this UI sprint. Simulation actions must never be routed to hardware. Future live mode separate explicit configuration and authorization. Exact live event schema subject to decoder verification.
 

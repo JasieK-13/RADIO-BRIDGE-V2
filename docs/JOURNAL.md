@@ -35,6 +35,9 @@ Owner confirms RTL-SDR, SDR++ and original equipment still available. V1 source 
 ## Hybrid voice clarification
 Owner confirms original TX was an unidentified inexpensive toy-style analogue radio. V2 should bridge clear DMR voice through decoded PCM and VoIP to remote analogue FM, in either direction, alongside FM-to-FM and existing DMR SMS/GPS services. No DMR RF encoding or encryption required initially. See [hybrid voice design](HYBRID-VOICE.md). TX hardware suitability and authorization remain unverified.
 
+## 2026-11-30 — Map M1 automatic location probing (opt-in)
+Added a persisted `auto_location` setting (default off, 1–60 minute interval) with a validated `set_auto_location` action and an "Automatically probe device location" checkbox in the map position editor. The enabling click carries the user gesture for the browser permission prompt; subsequent probes run on a timer, unchanged fixes (under ~15 m) are skipped, and permission denial disables the setting (fail-closed). Status shows probe interval and last device fix. Tests: 57 passed locally (Windows, Python 3.14.10). Real permission-prompt behaviour needs on-device testing. See [mapping design](MAPPING-DESIGN.md).
+
 ## 2026-11-30 — Map M1 device location (opt-in)
 Added a "Use device location" button to the map position editor: requests browser geolocation (permission prompt is the explicit consent step), applies the fix to the local station with source "device", stored accuracy in metres and an updated-at timestamp. Backend validates source ("manual"/"device") and accuracy (finite, non-negative). Tooltip and form show the applied estimate and its accuracy; device position is labelled as possibly differing from the gateway position and nothing is shared or transmitted. Tests: 49 passed locally (Windows, Python 3.14.10). Real permission-prompt and varied-device behaviour still needs on-device testing. See [mapping design](MAPPING-DESIGN.md).
 
