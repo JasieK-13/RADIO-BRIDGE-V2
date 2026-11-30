@@ -64,3 +64,6 @@ The owner supplied V1 README: DSD+ event-file parser with n8n hooks, GPS/TMS, al
 
 ## Latest implementation decision (2026-11-30)
 [ADR-001: Native decoder and media integration](docs/ADR-001-NATIVE-INTEGRATION.md) is the current proposed engineering direction: direct RTL-SDR via DSD-neo, local audio/telemetry adapters, RTP/Opus media, clean Python orchestration. DSD+/VB-CABLE/Mumble remain fallback diagnostics, not normal dependencies. £0 software proof first.
+
+## V0.1.0 — dashboard design preview
+Owner approved browser-first UI, swappable frontend, Windows/Linux portability, core-first development and £0 initial budget. The `develop` branch now contains a static simulation dashboard in `src/radio_bridge/web/static/`. Open `index.html` in a browser, or serve that folder locally with `python -m http.server 8765 --bind 127.0.0.1`. See [UI design](docs/UI-DESIGN.md) and [draft API contract](docs/UI-API-CONTRACT.md). No real hardware, network or backend is connected. Main remains unchanged pending review.
