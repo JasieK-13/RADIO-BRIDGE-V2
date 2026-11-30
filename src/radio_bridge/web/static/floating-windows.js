@@ -14,14 +14,15 @@
   function refresh(id,section){
     const item=windows.get(id);if(!item||!section)return;
     item.title.textContent=section.title;
-    if(item.html===section.body)return;
+    const html=section.body;
+    if(item.html===html){item.pending=null;return;}
     const active=document.activeElement;
     // Do not interrupt a native colour picker, slider drag or editing session.
     if(active&&item.body.contains(active)&&active.matches("input,textarea,select")){
       item.pending=section;return;
     }
     const scroll=item.body.scrollTop;
-    item.body.innerHTML=section.body;item.html=section.body;item.pending=null;
+    item.body.innerHTML=html;item.html=html;item.pending=null;
     item.body.scrollTop=scroll;
   }
   function open(id,section){
