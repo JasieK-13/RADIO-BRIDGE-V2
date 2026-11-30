@@ -10,4 +10,17 @@ Human and AI contributors follow [AGENTS.md](AGENTS.md). Read [handover](docs/HA
 6. Push your branch and open PR into develop. Include summary, test commands/results, platform, limitations, and next steps. Ask another contributor/owner to review.
 7. After approval, merge only into develop. Main release promotion is owner decision.
 
+## Commit signing
+
+GitHub flags unsigned commits as unverified. Sign commits with SSH:
+
+- Generate a signing key once: `ssh-keygen -t ed25519 -C "ID+username@users.noreply.github.com" -f ~/.ssh/id_ed25519_github_signing` (use your own GitHub user ID; find it at https://api.github.com/users/&lt;you&gt;).
+- Add the public key to GitHub as a **Signing key** (Settings → SSH and GPG keys → New SSH key → Key type: Signing).
+- Configure git locally:
+  - `git config gpg.format ssh`
+  - `git config user.signingkey ~/.ssh/id_ed25519_github_signing.pub`
+  - `git config commit.gpgsign true`
+- Optional local verification: put `email keytype key comment` lines in `~/.ssh/allowed_signers` and `git config gpg.ssh.allowedSignersFile ~/.ssh/allowed_signers`.
+- Existing unsigned commits stay unverified; new signed commits show Verified once the public key is registered. PR squash-merges are signed by GitHub.
+
 Keep old design documents for context; latest approved decisions take precedence. Do not commit actual RF traffic, personal GPS, credentials or decoder binaries. All new tests use synthetic or explicitly authorized fixtures.
