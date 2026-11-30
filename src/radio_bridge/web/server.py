@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -22,6 +22,7 @@ def create_app(directory=None, net_port=0, net_bind="127.0.0.1", wan_direct=Fals
         gateway = Gateway(directory)
         manager = None
         app.state.gateway = gateway
+        app.state.voice = None
         try:
             # CR-20261130-open-trust: these development builds allow public peer
             # hosts without a flag. The parameter remains so tests and future
@@ -36,6 +37,7 @@ def create_app(directory=None, net_port=0, net_bind="127.0.0.1", wan_direct=Fals
                 # (CR-20261130-wan-direct-upnp).
                 manager = LinkManager(directory)
                 gateway.attach_network(manager)
+                app.state.voice = manager.voice
                 await manager.start(net_port, bind=net_bind, wan_direct=wan_direct,
                                     stun=stun, stun_host=stun_host,
                                     stun_port=stun_port, udp_path=udp_path)
@@ -82,6 +84,18 @@ def create_app(directory=None, net_port=0, net_bind="127.0.0.1", wan_direct=Fals
             return request.app.state.gateway.dispatch(action.action, action.payload)
         except InvalidAction as exc:
             raise HTTPException(400, str(exc)) from exc
+
+    @app.websocket("/api/v1/voice")
+    async def voice_socket(ws: WebSocket):
+        # WebSocket upgrades do not pass the HTTP middleware; check local origin explicitly.
+        host = ws.headers.get("host", "")
+        origin = ws.headers.get("origin", "")
+        if (not ws.client or ws.client.host not in ("127.0.0.1", "::1") or
+                host not in ("localhost", "127.0.0.1", "localhost:"+str(ws.url.port), "127.0.0.1:"+str(ws.url.port)) or
+                origin != "http://"+host or ws.app.state.voice is None):
+            await ws.close(code=1008)
+            return
+        await ws.app.state.voice.browser(ws)
 
     app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="ui")
     return app
