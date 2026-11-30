@@ -68,7 +68,8 @@ class Gateway:
         self.receiver = "Idle"
         self.adapter = MockAdapter()
         self.network = None  # LinkManager, attached by the web server lifespan
-        self.allow_public_peers = False  # set only with --wan-direct
+        self.allow_public_peers = True  # dev builds: no artificial WAN gate
+                                       # (CR-20261130-open-trust)
         with self.store.connect() as db:
             if not self.store.setting(db, "station_id", None):
                 self.store.set_setting(db, "station_id", "LOCAL-" + uuid4().hex[:8])

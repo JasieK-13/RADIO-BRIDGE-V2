@@ -364,26 +364,29 @@ def test_wan_direct_without_gateway(monkeypatch):
     assert "No UPnP IGD" in status["error"]
 
 
-def test_public_peer_requires_wan_direct(tmp_path):
+def test_public_peer_allowed_by_default(tmp_path):
+    # CR-20261130-open-trust: development builds do not gate public peers.
     gateway = Gateway(tmp_path)
-    with pytest.raises(InvalidAction) as blocked:
-        gateway.dispatch("add_peer", {"name": "Wan", "host": "203.0.113.50",
-                                      "port": 8766})
-    assert "--allow-public-peers" in str(blocked.value)
-    gateway.allow_public_peers = True
     snapshot = gateway.dispatch("add_peer", {"name": "Wan", "host": "203.0.113.50",
                                              "port": 8766})
     assert snapshot["network"]["peers"][0]["host"] == "203.0.113.50"
     gateway.stop()
 
 
-def test_allow_public_peers_flag_without_mapping(tmp_path):
+def test_public_peer_gate_can_still_be_closed(tmp_path):
+    gateway = Gateway(tmp_path)
+    gateway.allow_public_peers = False
+    with pytest.raises(InvalidAction) as blocked:
+        gateway.dispatch("add_peer", {"name": "Wan", "host": "203.0.113.50",
+                                      "port": 8766})
+    assert "allow-public-peers" in str(blocked.value)
+    gateway.stop()
+
+
+def test_open_trust_flags_through_the_api(tmp_path):
     from fastapi.testclient import TestClient
     from radio_bridge.web.server import create_app
-    # Client-side WAN opt-in: public peers may be dialled even though this
-    # instance never asks the router for a mapping (net_port=0, no wan_direct).
-    with TestClient(create_app(tmp_path, allow_public_peers=True),
-                    base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(tmp_path), base_url="http://127.0.0.1") as client:
         response = client.post("/api/v1/actions", headers=HEADERS,
                                json={"action": "add_peer",
                                      "payload": {"name": "Wan", "host": "203.0.113.50",
@@ -391,14 +394,55 @@ def test_allow_public_peers_flag_without_mapping(tmp_path):
         assert response.status_code == 200, response.text
         peers = response.json()["network"]["peers"]
         assert peers[0]["host"] == "203.0.113.50"
-    # Default stays closed.
-    with TestClient(create_app(tmp_path), base_url="http://127.0.0.1") as client:
+    # The parameter remains for tests and for builds that want the gate back.
+    with TestClient(create_app(tmp_path, allow_public_peers=False),
+                    base_url="http://127.0.0.1") as client:
         response = client.post("/api/v1/actions", headers=HEADERS,
                                json={"action": "add_peer",
                                      "payload": {"name": "Wan2", "host": "203.0.113.51",
                                                  "port": 8767}})
         assert response.status_code == 400, response.text
         assert "allow-public-peers" in response.json()["detail"]
+
+
+def test_inbound_unknown_peer_is_adopted_unverified(tmp_path):
+    from radio_bridge.net.manager import LinkManager
+
+    async def scenario():
+        a_dir, b_dir = tmp_path / "a", tmp_path / "b"
+        a = LinkManager(a_dir)
+        b = LinkManager(b_dir)
+        for manager, station in ((a, "LOCAL-AAAA"), (b, "LOCAL-BBBB")):
+            with manager.store.connect() as db:
+                manager.store.set_setting(db, "station_id", station)
+                manager.store.set_setting(db, "station_name", station[-4:])
+        port_a = _free_port()
+        with b.store.connect() as db:
+            b.store.set_setting(db, "net_peers", [{
+                "id": "PR-BBBB01", "name": "A", "host": "127.0.0.1", "port": port_a,
+                "fingerprint": None, "verified": False, "enabled": True,
+                "remote_id": None, "auto": False}])
+        await a.start(port_a, bind="127.0.0.1")
+        await b.start(_free_port(), bind="127.0.0.1")
+        try:
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline and not (a.links and b.links):
+                await asyncio.sleep(0.1)
+            assert a.links, "inbound link was not established"
+            adopted = list(a.peers.values())
+            assert len(adopted) == 1
+            peer = adopted[0]
+            assert peer["verified"] is False
+            assert peer["inbound_only"] is True
+            assert peer["fingerprint"] == b.identity[1]
+            assert peer["remote_id"] == "LOCAL-BBBB"
+            # Inbound-only peers are never dialled back.
+            assert a._dialable(peer) is False
+        finally:
+            await b.stop()
+            await a.stop()
+
+    asyncio.run(scenario())
 
 
 def test_stun_lookup_uses_configured_server(monkeypatch):
@@ -503,8 +547,11 @@ def test_peer_actions_and_validation(tmp_path):
 
     with pytest.raises(InvalidAction):
         gateway.dispatch("add_peer", {"name": "Dup", "host": "127.0.0.1", "port": 19001})
-    with pytest.raises(InvalidAction):
-        gateway.dispatch("add_peer", {"name": "Wan", "host": "203.0.113.9", "port": 19002})
+    # Public hosts are allowed by default in development builds (open trust).
+    public = gateway.dispatch("add_peer", {"name": "Wan", "host": "203.0.113.9",
+                                           "port": 19002})["network"]["peers"][-1]
+    assert public["host"] == "203.0.113.9"
+    gateway.dispatch("remove_peer", {"peer_id": public["id"]})
     lan = gateway.dispatch("add_peer", {"name": "Lan", "host": "192.168.1.50",
                                         "port": 19009})["network"]["peers"][-1]
     assert lan["host"] == "192.168.1.50"

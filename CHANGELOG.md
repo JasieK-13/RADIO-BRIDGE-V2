@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-30 — Open peer trust for development builds (CR-20261130-open-trust, feature/network-net1, not merged)
+- Public peer hosts are allowed by default: the "WAN security review" refusal is gone from the normal path and `--allow-public-peers` is a no-op kept for compatibility. The gate stays reachable via `allow_public_peers=False` for tests or a future build.
+- Inbound connections with no pinned fingerprint are no longer refused. After the TLS handshake and challenge-response signature prove the key, the peer is adopted (TOFU), pinned, marked **unverified** and `inbound_only` so it is never dialled back; a `NETWORK` event records it. The 20-peer cap still applies (`peer_limit` beyond it).
+- UI: the peers tab no longer claims public peers need a flag; the stale "WAN capabilities (disabled) / no WAN code runs" block is replaced with an accurate list of what exists (UPnP, STUN, public peers) and what does not (relay, ICE, directory server).
+- Security note: an unverified peer can now exchange text frames without prior configuration. No RF, commands, media or relay; verification stays manual and is displayed per peer. See the change record for residual risk and rollback.
+- Tests: **88 passed** locally (Windows 11, Python 3.14.10), including an in-process pair where the listener has no record of the dialer.
+- Owner also asked to close UPnP while this work runs: the trial instance was stopped and the mappings for TCP 8766, UDP/TCP 3478 and UDP 49160-49170 were deleted (verified `NoSuchEntryInArray`), so nothing is exposed.
+
 ## 2026-11-30 — STUN server selection and RFC 5389 fallback (feature/network-net1, not merged)
 - `--stun-host` / `--stun-port` choose the STUN server used by `--wan-direct`; the default remains `stun.l.google.com:19302`. The chosen server is reported in `network.stun.server`.
 - pystun3 (RFC 3489) cannot classify NAT behaviour against coturn, which ignores its change-request probes and drops requests without the RFC 5389 magic cookie. A minimal RFC 5389 binding request now supplies the external IP/port in that case, labelled `Unknown (binding only; server does not answer RFC 3489 tests)`. No new dependency; NAT-type labels still come only from pystun3.

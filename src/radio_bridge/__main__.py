@@ -17,7 +17,7 @@ def main():
     parser.add_argument("--wan-direct", action="store_true",
                         help="opt in to WAN direct: UPnP port mapping + STUN discovery, and accept public peers")
     parser.add_argument("--allow-public-peers", action="store_true",
-                        help="allow dialing public peer hosts without mapping this side (client-side WAN opt-in)")
+                        help="no-op in development builds: public peers are always allowed")
     parser.add_argument("--stun-host", default=None,
                         help="STUN server used by --wan-direct (default stun.l.google.com)")
     parser.add_argument("--stun-port", type=int, default=0,
@@ -45,8 +45,6 @@ def main():
         logging.info("WAN direct enabled: UPnP mapping + STUN discovery (opt-in)")
         if args.stun_host:
             logging.info("STUN server: %s:%s", args.stun_host, args.stun_port or 19302)
-    elif args.allow_public_peers:
-        logging.info("Public peer dialing enabled (client-side WAN opt-in; no mapping)")
     url = f"http://127.0.0.1:{args.port}/"
     print(f"Open {url} — Ctrl+C stops the server.")
     class Server(uvicorn.Server):
@@ -57,7 +55,7 @@ def main():
                     webbrowser.open(url)
                 except Exception:
                     logging.warning("Browser could not open; use the printed URL.")
-    Server(uvicorn.Config(create_app(directory, net_port=args.net_port, net_bind=net_bind, wan_direct=args.wan_direct, allow_public_peers=args.wan_direct or args.allow_public_peers, stun_host=args.stun_host, stun_port=args.stun_port or None), host="127.0.0.1", port=args.port, access_log=False)).run()
+    Server(uvicorn.Config(create_app(directory, net_port=args.net_port, net_bind=net_bind, wan_direct=args.wan_direct, stun_host=args.stun_host, stun_port=args.stun_port or None), host="127.0.0.1", port=args.port, access_log=False)).run()
 
 if __name__ == "__main__":
     main()

@@ -22,12 +22,11 @@ def create_app(directory=None, net_port=0, net_bind="127.0.0.1", wan_direct=Fals
         manager = None
         app.state.gateway = gateway
         try:
-            # Public peer hosts need an explicit opt-in. --wan-direct implies it
-            # (it already maps this side); --allow-public-peers covers the dialing
-            # side, which does not need a mapping of its own.
-            if allow_public_peers is None:
-                gateway.allow_public_peers = bool(wan_direct)
-            else:
+            # CR-20261130-open-trust: these development builds allow public peer
+            # hosts without a flag. The parameter remains so tests and future
+            # builds can close it again, and `--wan-direct` still controls the
+            # UPnP mapping/STUN lookup.
+            if allow_public_peers is not None:
                 gateway.allow_public_peers = bool(allow_public_peers)
             if net_port:
                 # NET-0/1 peer control (CR-20261130-network-first): disabled by

@@ -406,6 +406,11 @@ class LinkManager:
                     self._drop_link(peer_id)
                     self._set_status(peer_id, "disabled", detail="disabled by operator")
                     continue
+                if not self._dialable(peer):
+                    if peer_id not in self.links:
+                        self._set_status(peer_id, "offline",
+                                         detail="inbound only; waiting for the peer")
+                    continue
                 if peer_id not in self.links and peer_id not in self.connecting:
                     self._set_status(peer_id, "offline", detail="awaiting reconnect")
                     self.next_dial.setdefault(peer_id, now)
@@ -487,29 +492,35 @@ class LinkManager:
                 return
             fingerprint = fingerprint_of_der(peer_cert.public_bytes(serialization.Encoding.DER))
             peer = self._match_peer(fingerprint, addr)
-            if peer is None:
-                self._refuse(writer, hello["session"], "unknown_peer",
-                             "fingerprint not configured")
-                self._event("NETWORK", "Inbound refused (%s): unknown fingerprint" % (addr[0],))
-                return
-            if not peer.get("enabled", True):
-                self._refuse(writer, hello["session"], "peer_disabled", "peer is disabled")
-                self._set_status(peer["id"], "disabled", detail="refused: peer disabled")
-                return
-            if hello["protocol_version"] != self._protocol_version():
-                self._refuse(writer, hello["session"], "version_mismatch",
-                              "protocol %s vs %s" % (hello["protocol_version"],
-                                                     self._protocol_version()))
-                self._set_status(peer["id"], "refused",
-                                 detail="version_mismatch: protocol %s vs %s" % (
-                                     hello["protocol_version"], self._protocol_version()))
-                return
-            if peer.get("remote_id") and peer["remote_id"] != hello["station_id"]:
-                self._refuse(writer, hello["session"], "identity_changed",
-                             "remote station identity changed")
-                self._set_status(peer["id"], "refused",
-                                 detail="identity_changed: remote station identity changed")
-                return
+            if peer is not None:
+                if not peer.get("enabled", True):
+                    self._refuse(writer, hello["session"], "peer_disabled", "peer is disabled")
+                    self._set_status(peer["id"], "disabled", detail="refused: peer disabled")
+                    return
+                if hello["protocol_version"] != self._protocol_version():
+                    self._refuse(writer, hello["session"], "version_mismatch",
+                                  "protocol %s vs %s" % (hello["protocol_version"],
+                                                         self._protocol_version()))
+                    self._set_status(peer["id"], "refused",
+                                     detail="version_mismatch: protocol %s vs %s" % (
+                                         hello["protocol_version"], self._protocol_version()))
+                    return
+                if peer.get("remote_id") and peer["remote_id"] != hello["station_id"]:
+                    self._refuse(writer, hello["session"], "identity_changed",
+                                 "remote station identity changed")
+                    self._set_status(peer["id"], "refused",
+                                     detail="identity_changed: remote station identity changed")
+                    return
+            else:
+                if hello["protocol_version"] != self._protocol_version():
+                    self._refuse(writer, hello["session"], "version_mismatch",
+                                 "protocol %s vs %s" % (hello["protocol_version"],
+                                                        self._protocol_version()))
+                    return
+                if len(self.peers) >= MAX_PEERS:
+                    self._refuse(writer, hello["session"], "peer_limit",
+                                 "peer limit reached")
+                    return
             # Client identity proof: signature over a fresh server nonce,
             # bound to this session, station id and our pinned fingerprint.
             nonce = secrets.token_hex(32)
@@ -530,7 +541,13 @@ class LinkManager:
                 self._event("NETWORK", "Inbound refused (%s): authentication failed" % (addr[0],))
                 return
             # TOFU pinning happens only after the signature proved key possession.
-            if not peer.get("fingerprint"):
+            if peer is None:
+                peer = self._adopt_unknown_peer(hello, addr, fingerprint)
+                if peer is None:
+                    self._refuse(writer, hello["session"], "peer_limit",
+                                 "peer limit reached")
+                    return
+            elif not peer.get("fingerprint"):
                 await self._persist_peer(peer["id"], fingerprint=fingerprint)
                 peer = self.peers[peer["id"]]
             link = Link(self, peer["id"], reader, writer, inbound=True, remote_addr=addr,
@@ -571,6 +588,38 @@ class LinkManager:
     def _protocol_version(self):
         return PROTOCOL_VERSION
 
+    def _adopt_unknown_peer(self, hello, addr, fingerprint):
+        """Register an inbound peer with no pinned record (owner request).
+
+        The fingerprint is only accepted after the challenge signature proved
+        key possession, so this is TOFU, not blind trust. The record is marked
+        unverified and inbound-only: we never dial back an address that merely
+        connected to us. The operator can verify or remove it in Server / Peers.
+        """
+        if len(self.peers) >= MAX_PEERS:
+            return None
+        name = hello.get("name") or hello.get("station_id") or "Unknown"
+        peer = {"id": "PR-" + uuid.uuid4().hex[:6],
+                "name": str(name)[:32],
+                "host": addr[0], "port": int(addr[1]),
+                "fingerprint": fingerprint, "verified": False,
+                "enabled": True, "remote_id": hello["station_id"],
+                "auto": True, "inbound_only": True}
+        with self.store.connect() as db:
+            peers = self.store.setting(db, "net_peers", []) or []
+            peers.append(peer)
+            self.store.set_setting(db, "net_peers", peers)
+        self._load_config()
+        self._event("NETWORK", "Unverified peer connected and pinned: %s (%s) from %s" % (
+            peer["name"], hello["station_id"], addr[0]))
+        log.info("Adopted unknown inbound peer %s (%s) from %s as unverified",
+                 peer["name"], hello["station_id"], addr[0])
+        return self.peers.get(peer["id"])
+
+    def _dialable(self, peer):
+        """Inbound-only peers (adopted on contact) are never dialled back."""
+        return peer.get("enabled", True) and not peer.get("inbound_only")
+
     def _match_peer(self, fingerprint, addr):
         """Match an inbound connection to a configured peer by pinned
         fingerprint, or by TOFU when exactly one loopback peer is unpinned."""
@@ -597,7 +646,7 @@ class LinkManager:
         while True:
             now = time.monotonic()
             for peer_id, peer in list(self.peers.items()):
-                if not peer.get("enabled", True):
+                if not self._dialable(peer):
                     continue
                 if peer_id in self.links or peer_id in self.connecting:
                     continue
@@ -735,7 +784,8 @@ class LinkManager:
                          detail=(link.close_reason or "disconnected"))
         self._event("NETWORK", "Peer link lost: %s (%s)" % (
             peer.get("name", "?"), link.close_reason or "disconnected"))
-        self._schedule_dial(link.peer_id)
+        if self._dialable(peer):
+            self._schedule_dial(link.peer_id)
 
     # -- loops and status ------------------------------------------------------
 
