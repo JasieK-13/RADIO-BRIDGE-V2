@@ -12,7 +12,7 @@
   let map=null,container=null,stationLayer=null,linkLayer=null,ringLayer=null,gpsLayer=null,fallbackEl=null;
   let fitted=false,lastW=0,lastH=0;
   let draftStation="local",draftLat="",draftLon="",draftsInit=false;
-  let newNameDraft="",newLatDraft="",newLonDraft="";
+  let newNameDraft="",newLatDraft="",newLonDraft="",newFakeDraft=false;
   let autoKey="",autoTimer=null,probing=false,lastAutoFix=null;
   const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const fmt=(n,d)=>n==null||!Number.isFinite(n)?"—":Number(n).toFixed(d);
@@ -49,6 +49,23 @@
     return line?'<small>'+line+'</small>':"";
   }
 
+  function stationList(state){
+    const local=state.station;
+    const rows=(state.stations||[]).map(s=>{
+      const isLocal=s.id===local.id;
+      const coords=(typeof s.latitude==="number")?fmt(s.latitude,4)+", "+fmt(s.longitude,4):"no position";
+      const badge=s.source==="fake"?'<span class="fake-badge">FAKE</span>':"";
+      return '<div class="mini-item station-row">'+esc(s.name)+badge+
+        (isLocal?' <small class="muted">(local station)</small>':'')+
+        '<small>'+coords+' · '+esc(s.source==="fake"?"fake test station":s.source)+'</small>'+
+        (isLocal?'':'<button type="button" data-remove-id="'+esc(s.id)+'">Remove</button>')+
+        '</div>';
+    });
+    return '<h3>Stations</h3><div class="mini-list station-list">'+
+      (rows.join("")||'<small>No stations configured. Add one above or use device location for the local station.</small>')+
+      '</div><small>Fake stations are clearly-labelled test entries; real stations are the ones you add or that announce themselves. Nothing is shared over any network.</small>';
+  }
+
   function formHtml(state){
     const auto=autoLocation(state);
     const stations=state.stations||[];
@@ -63,7 +80,7 @@
       '<input id="map-lat" name="latitude" type="number" step="any" min="-90" max="90" value="'+esc(draftLat)+'">'+
       '<label for="map-lon">Longitude (−180…180)</label>'+
       '<input id="map-lon" name="longitude" type="number" step="any" min="-180" max="180" value="'+esc(draftLon)+'">'+
-      '<div class="actions"><button type="submit">Apply position</button><button type="button" id="map-use-device">Use device location</button><button type="button" id="map-remove-station">Remove station</button></div>'+
+      '<div class="actions"><button type="submit">Apply position</button><button type="button" id="map-use-device">Use device location</button></div>'+
       '<label class="auto-row"><input type="checkbox" id="map-auto-location" '+(auto.enabled?"checked":"")+'> Automatically probe device location</label>'+
       '<label for="map-auto-interval">Probe interval (minutes, 1–60)</label>'+
       '<input id="map-auto-interval" name="interval" type="number" min="1" max="60" step="1" value="'+auto.interval_minutes+'">'+
@@ -78,9 +95,11 @@
       '<input id="map-new-lat" name="latitude" type="number" step="any" min="-90" max="90" value="'+esc(newLatDraft)+'">'+
       '<label for="map-new-lon">Longitude (−180…180)</label>'+
       '<input id="map-new-lon" name="longitude" type="number" step="any" min="-180" max="180" value="'+esc(newLonDraft)+'">'+
+      '<label class="auto-row"><input type="checkbox" id="map-new-fake" name="fake" '+(newFakeDraft?"checked":"")+'> Fake test station (labelled FAKE on the map)</label>'+
       '<div class="actions"><button type="submit">Add station</button></div>'+
       '<small>Stations are entries in your local station list only — no network delivery yet.</small>'+
-      '</form>';
+      '</form>'+
+      stationList(state);
   }
 
   function render(state){
@@ -146,10 +165,13 @@
     const links=state.links||[],positions=state.positions||[];
     const receiving=state.receiver&&state.receiver.state.indexOf("Receiving")>=0;
     if(LAYERS.stations)stations.forEach(s=>{
+      const isFake=s.source==="fake";
       const tooltip=esc(s.name)+" · "+fmt(s.latitude,4)+", "+fmt(s.longitude,4)+
-        " ("+esc(s.source)+(s.accuracy_m!=null?" · "+fmtAccuracy(s.accuracy_m):"")+
+        " ("+esc(isFake?"fake test station":s.source)+(s.accuracy_m!=null?" · "+fmtAccuracy(s.accuracy_m):"")+
         (s.updated_at?" · "+esc(s.updated_at.replace("T"," ").slice(0,19)):"")+")";
-      stationLayer.addLayer(L.circleMarker([s.latitude,s.longitude],{radius:6,color:"#315b89",weight:2,fillColor:"#8ab9cf",fillOpacity:0.9})
+      stationLayer.addLayer(L.circleMarker([s.latitude,s.longitude],
+        isFake?{radius:6,color:"#8a8a8a",weight:2,dashArray:"3 3",fillColor:"#d9d9d9",fillOpacity:0.9}
+              :{radius:6,color:"#315b89",weight:2,fillColor:"#8ab9cf",fillOpacity:0.9})
         .bindTooltip(tooltip));
     });
     if(LAYERS.links)links.forEach(l=>{
@@ -230,7 +252,7 @@
      Clearly labelled; distances/rings are illustrative only. */
   function fallbackSvg(state){
     const pts=(state.stations||[]).filter(s=>typeof s.latitude==="number")
-      .map(s=>({lat:s.latitude,lon:s.longitude,name:s.name}));
+      .map(s=>({lat:s.latitude,lon:s.longitude,name:s.name,fake:s.source==="fake"}));
     const trail=(state.positions||[]).slice().reverse()
       .filter(p=>typeof p.latitude==="number").map(p=>({lat:p.latitude,lon:p.longitude}));
     if(!pts.length&&!trail.length){
@@ -256,7 +278,10 @@
     const links=LAYERS.links?pts.slice(1).map((p,i)=>'<path d="M'+X(local.lon)+' '+Y(local.lat)+' Q'+((X(local.lon)+X(p.lon))/2)+' '+((Y(local.lat)+Y(p.lat))/2-30)+' '+X(p.lon)+' '+Y(p.lat)+'" fill="none" stroke="#315b89" stroke-width="2" stroke-dasharray="6 4"/>').join(""):"";
     const gps=LAYERS.gps?trail.map(p=>'<circle cx="'+X(p.lon)+'" cy="'+Y(p.lat)+'" r="3" fill="#7946a0" stroke="white"/>').join(""):"";
     const gpsLine=LAYERS.gps&&LAYERS.trail&&trail.length>1?'<polyline points="'+trail.map(p=>X(p.lon)+","+Y(p.lat)).join(" ")+'" fill="none" stroke="#7946a0" stroke-width="2"/>':"";
-    const markers=LAYERS.stations?pts.map((p,i)=>'<rect x="'+(X(p.lon)-4)+'" y="'+(Y(p.lat)-4)+'" width="8" height="8" fill="#315b89" stroke="white"/><text x="'+X(p.lon)+'" y="'+(Y(p.lat)+15)+'" font-size="10" text-anchor="middle" fill="#222">'+(i===0?"Local":esc(p.name))+'</text>').join(""):"";
+    const markers=LAYERS.stations?pts.map((p,i)=>{
+      const fill=p.fake?"#d9d9d9":"#315b89",stroke=p.fake?"#8a8a8a":"white";
+      return '<rect x="'+(X(p.lon)-4)+'" y="'+(Y(p.lat)-4)+'" width="8" height="8" fill="'+fill+'" stroke="'+stroke+'" '+(p.fake?'stroke-dasharray="2 1"':"")+'/><text x="'+X(p.lon)+'" y="'+(Y(p.lat)+15)+'" font-size="10" text-anchor="middle" fill="#222">'+esc(p.name)+(p.fake?" (fake)":"")+'</text>';
+    }).join(""):"";
     return '<div class="map-label">Offline schematic — map tiles unavailable</div>'+
       '<svg class="network-map" viewBox="0 0 480 270" role="img" aria-label="Offline schematic network map with synthetic station and coverage layers">'+
       '<rect width="480" height="270" fill="#e3e8d9"/><g stroke="#c7cebf" stroke-width=".6">'+grid+'</g>'+links+rings+
@@ -274,6 +299,8 @@
       draftStation=e.target.value;
       const st=stationById(lastState,e.target.value==="local"?(lastState.station&&lastState.station.id):e.target.value);
       if(st){draftLat=String(st.latitude);draftLon=String(st.longitude);}
+    }else if(e.target&&e.target.id==="map-new-fake"){
+      newFakeDraft=e.target.checked;
     }else if(e.target&&e.target.id==="map-auto-location"){
       const enabled=e.target.checked;
       const intervalEl=document.getElementById("map-auto-interval");
@@ -309,10 +336,11 @@
       const data=new FormData(form);
       const lat=parseFloat(data.get("latitude")),lon=parseFloat(data.get("longitude"));
       if(!Number.isFinite(lat)||!Number.isFinite(lon)){alert("Enter valid coordinates.");return;}
+      const fake=form.elements.fake&&form.elements.fake.checked;
       try{
         const updated=await window.RadioProvider.dispatch("add_station",
-          {name:data.get("name"),latitude:lat,longitude:lon});
-        newNameDraft="";newLatDraft="";newLonDraft="";
+          {name:data.get("name"),latitude:lat,longitude:lon,source:fake?"fake":"manual"});
+        newNameDraft="";newLatDraft="";newLonDraft="";newFakeDraft=false;
         const added=updated.stations[updated.stations.length-1];
         if(added&&added.id!=="local"){draftStation=added.id;draftLat=String(added.latitude);draftLon=String(added.longitude);}
         fitted=false;
@@ -346,13 +374,13 @@
       },{enableHighAccuracy:false,timeout:10000,maximumAge:60000});
       return;
     }
-    const remove=e.target&&e.target.closest?e.target.closest("#map-remove-station"):null;
+    const remove=e.target&&e.target.closest?e.target.closest("[data-remove-id]"):null;
     if(remove){
       e.preventDefault();
       if(!window.RadioProvider)return;
-      if(draftStation==="local"||!draftStation){alert("The local station cannot be removed.");return;}
-      window.RadioProvider.dispatch("remove_station",{station_id:draftStation})
-        .then(()=>{draftStation="local";draftLat="";draftLon="";fitted=false;})
+      const stationId=remove.getAttribute("data-remove-id");
+      window.RadioProvider.dispatch("remove_station",{station_id:stationId})
+        .then(()=>{if(draftStation===stationId){draftStation="local";draftLat="";draftLon="";}fitted=false;})
         .catch(err=>alert(err.message));
     }
   });

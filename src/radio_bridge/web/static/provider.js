@@ -20,11 +20,12 @@
  case "rename":{const n=String(payload.name||"").trim();if(!n||n.length>32)throw Error("Station name must be 1–32 characters");state.station.name=n;event("SETTINGS","Demo station renamed");break;}
  case "add_station":{
   const name=String(payload.name||"").trim(),lat=Number(payload.latitude),lon=Number(payload.longitude);
+  const source=payload.source==="fake"?"fake":"manual";
   if(!name||name.length>32)throw Error("Station name must be 1–32 printable characters.");
   if(!Number.isFinite(lat)||lat<-90||lat>90||!Number.isFinite(lon)||lon<-180||lon>180)throw Error("Invalid position.");
   const id="STN-"+Math.random().toString(16).slice(2,8);
-  state.stations.push({id,name,latitude:lat,longitude:lon,source:"manual",updated_at:utc()});
-  event("MAP","Station added: "+name);break;}
+  state.stations.push({id,name,latitude:lat,longitude:lon,source,updated_at:utc()});
+  event("MAP","Station added ("+source+"): "+name);break;}
  case "remove_station":{
   const id=payload.station_id;
   if(id==="local"||!state.stations.some(s=>s.id===id))throw Error("Unknown station.");

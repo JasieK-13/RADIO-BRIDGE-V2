@@ -138,6 +138,9 @@ class Gateway:
             elif action == "add_station":
                 name = payload.get("name")
                 latitude, longitude = payload.get("latitude"), payload.get("longitude")
+                source = payload.get("source", "manual")
+                if source not in ("manual", "fake"):
+                    raise InvalidAction("Station source must be manual or fake.")
                 if not isinstance(name, str) or not 1 <= len(name.strip()) <= 32 or not name.strip().isprintable():
                     raise InvalidAction("Station name must be 1–32 printable characters.")
                 try:
@@ -149,10 +152,10 @@ class Gateway:
                     raise InvalidAction("Station limit reached.")
                 station_id = "STN-" + uuid4().hex[:6]
                 positions[station_id] = {"name": name.strip(), "latitude": float(latitude),
-                                         "longitude": float(longitude), "source": "manual",
+                                         "longitude": float(longitude), "source": source,
                                          "updated_at": timestamp()}
                 self.store.set_setting(db, "station_positions", positions)
-                self.event(db, "MAP", "Station added: " + name.strip())
+                self.event(db, "MAP", "Station added (%s): %s" % ("fake" if source == "fake" else "manual", name.strip()))
             elif action == "remove_station":
                 station_id = payload.get("station_id")
                 positions = self.store.setting(db, "station_positions", None) or {}

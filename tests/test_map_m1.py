@@ -55,10 +55,29 @@ def test_add_station_validation(tmp_path):
                     {"name": "Alpha", "latitude": 91, "longitude": 0},
                     {"name": "Alpha", "latitude": 0, "longitude": 181},
                     {"name": "Alpha", "latitude": True, "longitude": 0},
-                    {"name": 42, "latitude": 1, "longitude": 1}):
+                    {"name": 42, "latitude": 1, "longitude": 1},
+                    {"name": "Alpha", "latitude": 1, "longitude": 1, "source": "robot"}):
         with pytest.raises(InvalidAction):
             gateway.dispatch("add_station", payload)
     assert len(gateway.snapshot()["stations"]) == 1
+    gateway.stop()
+
+
+def test_fake_station_marked(tmp_path):
+    gateway = Gateway(tmp_path)
+    gateway.dispatch("set_station_position", {"station_id": "local", "latitude": 51.5, "longitude": -0.12})
+    gateway.dispatch("add_station", {"name": "Real one", "latitude": 52.9, "longitude": -1.1})
+    sid = add_station(gateway, "Ghost", 53.4, -2.2)
+    gateway.dispatch("remove_station", {"station_id": sid})
+    gateway.dispatch("add_station", {"name": "Ghost", "latitude": 53.4, "longitude": -2.2, "source": "fake"})
+    snap = gateway.snapshot()
+    fake = [s for s in snap["stations"] if s["name"] == "Ghost"][0]
+    real = [s for s in snap["stations"] if s["name"] == "Real one"][0]
+    assert fake["source"] == "fake"
+    assert real["source"] == "manual"
+    # fake stations still get links and can receive drafts
+    gateway.dispatch("compose_message", {"to": fake["id"], "body": "test"})
+    assert gateway.snapshot()["outbox"][0]["to_name"] == "Ghost"
     gateway.stop()
 
 
