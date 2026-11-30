@@ -120,6 +120,10 @@ class Voice:
 
     def tick(self):
         now = time.monotonic()
+        if self.selected and not self.route(*self.selected):
+            self.stop_tx()
+            self.stop_rx()
+            self.selected = None
         if self.tx and (not self.trusted(self.tx[0]) or
                         now-self.tx_last > GAP or now-self.tx_started > MAX_CALL):
             self.stop_tx()
