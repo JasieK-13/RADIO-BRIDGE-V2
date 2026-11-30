@@ -14,3 +14,5 @@ runtime/
 # Local working notes and generated peer identity (never commit secrets)
 docs/NETWORKING-VERIFICATION.md
 net_identity.pem
+
+*.spec

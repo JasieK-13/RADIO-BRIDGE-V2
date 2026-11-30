@@ -5,7 +5,9 @@ Self-contained Linux x86_64 binary for LAN trials and demos.
 ## Environment
 
 - Built on **Ubuntu 22.04** (glibc 2.35) with **Python 3.12** from the
-  deadsnakes PPA, inside a throwaway Docker container.
+  deadsnakes PPA, inside a throwaway Docker container. The script sets
+  `DEBIAN_FRONTEND=noninteractive`/`TZ=UTC` (no tzdata prompts) and installs
+  `binutils` (PyInstaller needs `objdump` on Linux).
 - The resulting `dist/radio-bridge` runs on Ubuntu 22.04 / Debian 12 / any
   distribution with glibc ≥ 2.35. It is not compatible with older glibc.
 - No build artefacts, venvs or secrets are committed; `dist/` is gitignored.

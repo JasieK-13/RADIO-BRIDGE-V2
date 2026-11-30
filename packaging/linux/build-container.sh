@@ -1,19 +1,28 @@
 #!/usr/bin/env sh
 # Runs INSIDE an Ubuntu 22.04 container to produce dist/radio-bridge.
-# Host command:
-#   docker run --rm -v "D:/documents/DMR-BRIGE:/src" -w /src ubuntu:22.04 \
-#     sh /src/packaging/linux/build-container.sh
+#
+# Host command (watch live in another terminal: docker logs -f rb-linux-build):
+#   docker run --rm --name rb-linux-build -v "D:/documents/DMR-BRIGE:/src" -w /src \
+#     ubuntu:22.04 sh /src/packaging/linux/build-container.sh
 set -eu
-apt-get update -qq
-apt-get install -y -qq software-properties-common curl >/dev/null
-add-apt-repository -y ppa:deadsnakes/ppa >/dev/null
-apt-get install -y -qq python3.12 python3.12-venv python3.12-dev >/dev/null
+# Never prompt: apt/debconf must be fully unattended (tzdata is the classic trap).
+export DEBIAN_FRONTEND=noninteractive
+export DEBCONF_NONINTERACTIVE_SEEN=true
+export TZ=UTC
 
+echo "[1/5] Installing build tooling (Python 3.12 via deadsnakes)…"
+apt-get update
+apt-get install -y software-properties-common curl
+add-apt-repository -y ppa:deadsnakes/ppa
+apt-get install -y python3.12 python3.12-venv python3.12-dev binutils
+
+echo "[2/5] Creating venv and installing Python dependencies…"
 python3.12 -m venv /tmp/venv
 . /tmp/venv/bin/activate
-python -m pip install -q --upgrade pip
-python -m pip install -q pyinstaller .
+python -m pip install --upgrade pip
+python -m pip install pyinstaller .
 
+echo "[3/5] Building the one-file binary with PyInstaller…"
 pyinstaller --clean --noconfirm --onefile --name radio-bridge \
   --collect-submodules uvicorn \
   --collect-submodules radio_bridge \
@@ -21,13 +30,14 @@ pyinstaller --clean --noconfirm --onefile --name radio-bridge \
   --workpath /tmp/rb-build \
   --distpath /src/dist \
   packaging/entry.py
-chmod +x /src/dist/radio-bridge
 
-# Smoke test inside the same base image.
+echo "[4/5] Smoke test (status endpoint)…"
 /src/dist/radio-bridge --port 8795 --net-port 8796 >/tmp/rb.out 2>&1 &
 PID=$!
 sleep 6
 curl -fsS http://127.0.0.1:8795/api/v1/status | head -c 240; echo
 kill "$PID" 2>/dev/null || true
 wait "$PID" 2>/dev/null || true
+
+echo "[5/5] Done."
 ls -l /src/dist/radio-bridge

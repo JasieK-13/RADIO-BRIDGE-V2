@@ -9,11 +9,16 @@ set -eu
 cd "$(dirname "$0")/../.."
 
 VENV=${VENV:-/tmp/rb-build-venv}
+echo "[1/4] Creating build venv at $VENV…"
 rm -rf "$VENV"
 python3 -m venv "$VENV"
 . "$VENV/bin/activate"
+
+echo "[2/4] Installing dependencies…"
 python -m pip install --upgrade pip
 python -m pip install pyinstaller .
+
+echo "[3/4] Building with PyInstaller…"
 pyinstaller --clean --noconfirm --onefile --name radio-bridge \
   --collect-submodules uvicorn \
   --collect-submodules radio_bridge \
@@ -21,4 +26,6 @@ pyinstaller --clean --noconfirm --onefile --name radio-bridge \
   --workpath /tmp/rb-build \
   --distpath dist \
   packaging/entry.py
-echo "Built: dist/radio-bridge"
+
+echo "[4/4] Done."
+ls -l dist/radio-bridge
