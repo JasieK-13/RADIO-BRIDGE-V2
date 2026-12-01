@@ -4,6 +4,21 @@
   const host=document.getElementById("floating-windows");
   const windows=new Map();
   let depth=1100;
+  const lastTabs=new Map();
+  const standardSize=id=>({w:["settings","peers","messages"].includes(id)?700:420,h:["settings","peers","messages"].includes(id)?500:220});
+  function syncButtons(){for(const b of document.querySelectorAll('[data-open]')){const active=windows.has(b.dataset.open);b.setAttribute('aria-expanded',String(active));b.classList.toggle('rb-window-open',active);}}
+  function closeWindow(id,focus=true){const item=windows.get(id);if(!item)return;windows.delete(id);item.win.remove();syncButtons();if(focus)document.querySelector('#nav [data-open="'+id+'"]')?.focus({preventScroll:true});}
+  function activateTab(id,item,index,restore=true){
+    const buttons=[...item.body.querySelectorAll('[data-window-tab]')],pages=[...item.body.querySelectorAll('[data-window-page]')];
+    if(!buttons.length)return;
+    index=buttons.some(b=>b.dataset.windowTab===String(index))?String(index):'0';
+    const content=item.body.querySelector('.rb-tab-content');
+    if(restore&&content&&item.tab!==undefined)item.scrolls.set(item.tab,content.scrollTop);
+    item.tab=index;lastTabs.set(id,index);
+    for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.windowTab===index));
+    for(const p of pages)p.hidden=p.dataset.windowPage!==index;
+    if(content)content.scrollTop=item.scrolls.get(index)||0;
+  }
   function raise(win){win.style.zIndex=String(++depth);}
   function clamp(win,x,y){
     const maxX=Math.max(0,window.innerWidth-win.offsetWidth);
@@ -17,7 +32,7 @@
     win.style.height=Math.min(Math.max(1,window.innerHeight-12),Math.max(Math.min(140,Math.max(1,window.innerHeight-12)),rect.h))+"px";
     clamp(win,rect.x,rect.y);
   }
-  function defaultPosition(win,offset=0){win.style.width="";win.style.height="";clamp(win,Math.max(8,(window.innerWidth-win.offsetWidth)/2)+offset,65+offset);}
+  function defaultPosition(id,win,offset=0){const {w,h}=standardSize(id);fit(win,{w,h,x:Math.max(8,(window.innerWidth-Math.min(w,window.innerWidth))/2)+offset,y:Math.max(8,(window.innerHeight-Math.min(h,window.innerHeight-12))/2)+offset});}
   function refresh(id,section){
     const item=windows.get(id);if(!item||!section)return;
     item.title.textContent=section.title;
@@ -25,11 +40,13 @@
     if(item.html===html){item.pending=null;return;}
     const active=document.activeElement;
     // Do not interrupt a native colour picker, slider drag or editing session.
-    if(active&&item.body.contains(active)&&active.matches("input,textarea,select")){
+    if(active&&item.body.contains(active)&&active.matches("input,textarea,select,button")){
       item.pending=section;return;
     }
-    const scroll=item.body.scrollTop;
+    const scroll=item.body.scrollTop,content=item.body.querySelector(".rb-tab-content");
+    if(content&&item.tab!==undefined)item.scrolls.set(item.tab,content.scrollTop);
     item.body.innerHTML=html;item.html=html;item.pending=null;
+    activateTab(id,item,item.tab,false);
     item.body.scrollTop=scroll;
   }
   function open(id,section){
@@ -43,16 +60,15 @@
     const body=document.createElement("div");body.className="rb-window-body";body.innerHTML=section.body;
     const grip=document.createElement("button");grip.type="button";grip.className="rb-window-grip";grip.textContent="◢";grip.setAttribute("aria-label","Resize window; arrow keys change size");
     bar.append(title,close);win.append(bar,body,grip);host.append(win);
-    const item={win,title,body,html:section.body,pending:null};windows.set(id,item);
-    raise(win);const saved=window.RadioUISettings.windowRect(id);if(saved)fit(win,saved);else defaultPosition(win,(windows.size-1)*24);
-    close.addEventListener("click",()=>{
-      windows.delete(id);win.remove();
-      document.querySelector('#nav [data-open="'+id+'"]')?.focus({preventScroll:true});
-    });
+    const item={win,title,body,html:body.innerHTML,pending:null,scrolls:new Map()};windows.set(id,item);
+    activateTab(id,item,lastTabs.get(id),false);syncButtons();
+    body.addEventListener("click",e=>{const button=e.target.closest("[data-window-tab]");if(button){activateTab(id,item,button.dataset.windowTab);return;}});
+    raise(win);const saved=window.RadioUISettings.windowRect(id);if(saved)fit(win,saved);else defaultPosition(id,win,(windows.size-1)*24);
+    close.addEventListener("click",()=>closeWindow(id));
     win.addEventListener("pointerdown",()=>raise(win));
     win.addEventListener("focusin",()=>raise(win));
     body.addEventListener("focusout",()=>queueMicrotask(()=>{
-      if(item.pending&&!body.contains(document.activeElement))refresh(id,item.pending);
+      if(item.pending&&!document.activeElement?.matches("input,textarea,select,button"))refresh(id,item.pending);
     }));
     let drag=null;
     bar.addEventListener("pointerdown",e=>{
@@ -94,8 +110,9 @@
     });
     bar.focus({preventScroll:true});
   }
-  function refreshAll(sections){for(const id of windows.keys())refresh(id,sections[id]);}
+  function toggle(id,section){if(windows.has(id))closeWindow(id);else open(id,section);}
+  function refreshAll(sections){for(const id of windows.keys())refresh(id,sections[id]);syncButtons();}
   window.addEventListener("resize",()=>{for(const {win} of windows.values()){const r=win.getBoundingClientRect();fit(win,{x:r.left,y:r.top,w:r.width,h:r.height});}});
-  document.addEventListener("rb-layout-reset",()=>{let i=0;for(const {win} of windows.values())defaultPosition(win,(i++)*24);});
-  window.RadioWindows={open,refreshAll,host};
+  document.addEventListener("rb-layout-reset",()=>{let i=0;for(const [id,{win}] of windows)defaultPosition(id,win,(i++)*24);});
+  window.RadioWindows={open,toggle,close:closeWindow,refreshAll,host,standardSize};
 })();
