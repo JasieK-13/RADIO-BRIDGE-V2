@@ -17,6 +17,13 @@ function run(source){
  state.network.peers[1].status="connected";g=model(state);
  check(!g.get("station:C").route,"ambiguous relay not guessed");
  check(g.get("station:B").route.peer_id==="p2","private route independent");
+ const recent=Array.from({length:15},(_,i)=>({dir:i%2?"tx":"rx",text:"Message "+i+" <test>\nsecond line",time:"2026-12-01T10:00:00Z",from:"A"}));
+ const html=window.RadioChat.quickHistory(recent,{name:"A"},"all",new Set());
+ check((html.match(/class="quick-line /g)||[]).length===12,"twelve recent messages");
+ check(html.includes("&lt;test&gt;")&&!html.includes("<test>"),"escape message body");
+ check(html.includes("second line")&&html.includes("outgoing")&&html.includes("incoming"),"full text and directions");
+ check(html.includes("not a group chat"),"no misleading broadcast");
+ check(window.RadioChat.quickHistory([],{name:"A"},"station:A",new Set()).includes("No messages"),"empty state");
  return n;
 }
 if(typeof module!=="undefined"){module.exports=run;if(require.main===module){const fs=require("node:fs"),path=require("node:path");console.log(run(fs.readFileSync(path.join(__dirname,"../src/radio_bridge/web/static/chat.js"),"utf8"))+" chat model assertions passed");}}

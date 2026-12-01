@@ -73,8 +73,13 @@
    root.innerHTML='<div class="chat-sidebar"><div class="chat-sidebar-head"><strong>Conversations</strong><input id="chat-search" placeholder="Find station…" aria-label="Find station"></div><div class="chat-stations"></div></div><div class="chat-conversation"><div class="chat-header"></div><div class="chat-history" role="log" aria-label="Conversation history"></div><form class="chat-compose" data-chat-form="full"><textarea rows="2" maxlength="500" name="body" placeholder="Write a message…" aria-label="Message"></textarea><div class="chat-compose-row"><small class="chat-count"></small><small class="chat-note"></small><button type="submit">Send</button></div></form></div>';
    root.classList.add("rb-chat");
  }
+ function quickHistory(records,g,key,hidden){
+   const rows=records.filter(m=>m.dir!=="rx"||!hidden.has(previewKey(m))).slice(-12);
+   const context=key===ALL?'<small class="quick-context">Recent private activity · not a group chat</small>':"";
+   return context+(rows.length?rows.map(m=>'<div class="quick-line '+(m.dir==="tx"?"outgoing":"incoming")+'"><small>'+esc(m.dir==="tx"?"You → "+(m.conversation||g.name):m.from||g.name)+' · '+esc(stamp(m))+'</small><span>'+esc(m.text)+'</span></div>').join(""):'<div class="quick-empty">No messages in this view.</div>');
+ }
  function quickShell(root){
-   root.innerHTML='<form data-chat-form="quick" class="quick-chat"><select name="station" aria-label="Quick message destination"></select><div class="quick-preview"></div><div class="quick-compose"><input name="body" maxlength="500" placeholder="Quick message…" aria-label="Quick message"><button type="submit">Send</button></div><small class="chat-note"></small></form>';
+   root.innerHTML='<form data-chat-form="quick" class="quick-chat"><select name="station" aria-label="Quick message destination"></select><div class="quick-preview" role="log" aria-label="Recent messages"></div><div class="quick-compose"><input name="body" maxlength="500" placeholder="Quick message…" aria-label="Quick message"><button type="submit">Send</button></div><small class="chat-note"></small></form>';
  }
  function syncComposer(form,g,key,force){
    const field=form.elements.body,btn=form.querySelector('button[type="submit"]');
@@ -108,7 +113,12 @@
      if(sel.dataset.html!==html&&document.activeElement!==sel){sel.innerHTML=html;sel.dataset.html=html;}
      sel.value=quick;
      const g=get(quick),records=quick===ALL?[...groups.values()].filter(g=>g.key!==LOCAL&&g.key!==UNKNOWN&&g.key!==ALL).flatMap(g=>g.records.map(m=>({...m,conversation:g.name}))).sort((a,b)=>String(a.time).localeCompare(String(b.time))):g.records;
-     q.querySelector(".quick-preview").innerHTML=(quick===ALL?'<small>Recent private activity · not a group chat</small>':'')+records.filter(m=>m.dir!=="rx"||!previewHidden.has(previewKey(m))).slice(-2).map(m=>'<div class="quick-line"><small>'+esc(m.dir==="tx"?"You → "+(m.conversation||g.name):m.from||g.name)+'</small><span>'+esc(m.text)+'</span></div>').join("");
+     const preview=q.querySelector(".quick-preview"),content=quickHistory(records,g,quick,previewHidden);
+     if(preview.dataset.key!==quick||preview.dataset.html!==content){
+       const old=preview.scrollTop,changed=preview.dataset.key!==quick,near=preview.scrollHeight-preview.clientHeight-old<48;
+       preview.innerHTML=content;preview.dataset.key=quick;preview.dataset.html=content;
+       preview.scrollTop=fresh||changed||near?preview.scrollHeight:old;
+     }
      syncComposer(form,g,quick,fresh||force);
      if(error)form.querySelector(".chat-note").textContent=error;
    }
@@ -130,5 +140,5 @@
  document.addEventListener("submit",e=>{if(e.target.matches?.("[data-chat-form]")){e.preventDefault();send(e.target);}});
  document.addEventListener("keydown",e=>{if(e.target.matches?.('[data-chat-form] textarea')&&e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();e.target.form.requestSubmit();}});
  document.addEventListener("rb-window-content",()=>{if(document.getElementById("rb-chat-mount"))unread.delete(selected);paint();});
- window.RadioChat={model,update,paint,select,syncRelay,setPreviewHidden(value){previewHidden=value;}};
+ window.RadioChat={model,quickHistory,update,paint,select,syncRelay,setPreviewHidden(value){previewHidden=value;}};
 })();
