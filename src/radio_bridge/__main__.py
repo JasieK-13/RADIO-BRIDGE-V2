@@ -1,5 +1,6 @@
 import argparse
 import logging
+import signal
 from logging.handlers import RotatingFileHandler
 import webbrowser
 import uvicorn
@@ -69,8 +70,28 @@ def main():
                     webbrowser.open(url)
                 except Exception:
                     logging.warning("Browser could not open; use the printed URL.")
-    Server(uvicorn.Config(create_app(directory, net_port=args.net_port, net_bind=net_bind, udp_path=args.udp_path,
-               wan_direct=args.wan_direct or not args.no_upnp, stun=not args.no_stun, stun_host=args.stun_host, stun_port=args.stun_port or None), host="127.0.0.1", port=args.port, access_log=False)).run()
+    control = {}
+
+    def request_shutdown():
+        server = control.get("server")
+        if server is not None:
+            server.should_exit = True
+            logging.info("Shutdown requested from the UI")
+
+    server = Server(uvicorn.Config(
+        create_app(directory, net_port=args.net_port, net_bind=net_bind,
+                   udp_path=args.udp_path,
+                   wan_direct=args.wan_direct or not args.no_upnp,
+                   stun=not args.no_stun, stun_host=args.stun_host,
+                   stun_port=args.stun_port or None,
+                   shutdown=request_shutdown),
+        host="127.0.0.1", port=args.port, access_log=False))
+    control["server"] = server
+    if hasattr(signal, "SIGBREAK"):
+        # Closing the console window sends SIGBREAK on Windows; ask uvicorn to
+        # stop so the lifespan removes the UPnP mapping.
+        signal.signal(signal.SIGBREAK, lambda *_: setattr(server, "should_exit", True))
+    server.run()
 
 if __name__ == "__main__":
     main()
