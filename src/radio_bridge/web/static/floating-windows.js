@@ -40,13 +40,15 @@
     if(item.html===html){item.pending=null;return;}
     const active=document.activeElement;
     // Do not interrupt a native colour picker, slider drag or editing session.
-    if(active&&item.body.contains(active)&&active.matches("input,textarea,select,button")){
+    if(active&&item.body.contains(active)&&active.matches("input,textarea,select")){
       item.pending=section;return;
     }
+    const focusedTab=active&&item.body.contains(active)?active.dataset.windowTab:undefined;
     const scroll=item.body.scrollTop,content=item.body.querySelector(".rb-tab-content");
     if(content&&item.tab!==undefined)item.scrolls.set(item.tab,content.scrollTop);
     item.body.innerHTML=html;item.html=html;item.pending=null;
     activateTab(id,item,item.tab,false);
+    if(focusedTab!==undefined)item.body.querySelector('[data-window-tab="'+focusedTab+'"]')?.focus({preventScroll:true});
     item.body.scrollTop=scroll;
   }
   function open(id,section){
@@ -68,7 +70,7 @@
     win.addEventListener("pointerdown",()=>raise(win));
     win.addEventListener("focusin",()=>raise(win));
     body.addEventListener("focusout",()=>queueMicrotask(()=>{
-      if(item.pending&&!document.activeElement?.matches("input,textarea,select,button"))refresh(id,item.pending);
+      if(item.pending&&(!body.contains(document.activeElement)||!document.activeElement?.matches("input,textarea,select")))refresh(id,item.pending);
     }));
     let drag=null;
     bar.addEventListener("pointerdown",e=>{
