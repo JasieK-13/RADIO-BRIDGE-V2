@@ -55,15 +55,15 @@
 .quick-compose button{padding:4px 10px;white-space:nowrap}
 .quick-chat>.chat-note{flex:none;line-height:1.25;font-size:11px}
 .quick-chat-panel .panel-heading>span:first-child{display:flex;align-items:center;gap:6px}
-.activity-column{grid-template-rows:minmax(0,var(--rb-map-pct,50%)) 8px minmax(0,1fr)}
+.activity-column{grid-template-rows:minmax(0,min(var(--rb-map-pct,65%),calc(100% - 148px))) 8px minmax(0,1fr)}
 .lower-grid{grid-template-columns:minmax(0,var(--rb-log-pct,55%)) 8px minmax(0,1fr)}
 .lower-grid .data-grid{grid-template-rows:minmax(0,1fr);gap:0}
 @media(min-width:1001px) and (min-height:720px){
- .activity-column{grid-template-rows:minmax(150px,min(var(--rb-map-pct,50%),calc(100% - 320px))) 8px minmax(0,1fr)}
+ .activity-column{grid-template-rows:minmax(150px,min(var(--rb-map-pct,65%),calc(100% - 148px))) 8px minmax(0,1fr)}
  .lower-grid{grid-template-columns:minmax(0,min(var(--rb-log-pct,55%),calc(100% - min(340px,48%)))) 8px minmax(0,1fr)}
 
 }
-@media(max-width:720px){.radio-detail{display:contents}.rb-chat{grid-template-columns:minmax(85px,35%) minmax(0,1fr)}.chat-sidebar-head,.chat-header,.chat-station{padding:5px}.chat-history{padding:6px}.chat-record{max-width:95%}.chat-compose{padding:4px}}
+@media(max-width:720px){.activity-column{grid-template-rows:minmax(0,min(var(--rb-map-pct,56%),calc(100% - 120px))) 8px minmax(0,1fr)}.radio-detail{display:contents}.rb-chat{grid-template-columns:minmax(85px,35%) minmax(0,1fr)}.chat-sidebar-head,.chat-header,.chat-station{padding:5px}.chat-history{padding:6px}.chat-record{max-width:95%}.chat-compose{padding:4px}}
 
 /* GPS stays in the event log; teal accent distinguishes location records. */
 .event-table .event.gps-event{background:#d9efe9;box-shadow:inset 3px 0 #167d73}

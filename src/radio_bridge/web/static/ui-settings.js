@@ -3,7 +3,7 @@
  "use strict";
  const key="radio-bridge.ui.v1", modes=["light","dark","system"];
  const ids=["tools","messages","commands","settings","server","peers","network"];
- const limits={radio:[15,45],map:[35,82],log:[35,80],reports:[25,75]};
+ const limits={radio:[15,45],map:[35,90],log:[35,80],reports:[25,75]};
  const defaults=()=>({theme:"light",windows:{},splits:{}});
  const finite=(v,min,max)=>typeof v==="number"&&Number.isFinite(v)?Math.max(min,Math.min(max,Math.round(v))):undefined;
  function normalize(raw){

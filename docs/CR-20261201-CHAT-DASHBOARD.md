@@ -7,3 +7,7 @@ Restore horizontal PC voice strip above the dashboard (no relocation of controls
 
 ## GPS panel removal — owner follow-up
 Quick Chat occupies the full lower-right column; removed only the obsolete GPS/chat splitter. Existing stored GPS report details and GPS log events appear in the Event Log, with teal highlight and existing GPS filter. Report detail rows are display-only, distinct from original log events; Clear/Restore operates on combined view, never deletes data. GPS storage, map layers, network and voice unchanged. Six event-view assertions passed and modified JS parsed; browser/CI pending.
+
+
+## Map resizing follow-up
+Owner wants more map height after GPS panel removal. Remove the old 320px reserved lower-area constraint; reserve 140px plus splitter on desktop, 112px on narrow screens. Default map 65% on desktop and allow saved splitter preferences up to 90%, subject to available space. Existing preferences remain valid, no reset required. Only layout CSS and UI preference bounds changed. Modified JS parsed; real browser sizing pending. No transport/backend changes.

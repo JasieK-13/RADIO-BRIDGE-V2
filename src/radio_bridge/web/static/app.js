@@ -102,7 +102,7 @@
  }
  for(const root of [main,windows.host]){root.addEventListener("click",handleClick);root.addEventListener("change",handleChange);root.addEventListener("input",handleInput);root.addEventListener("submit",handleSubmit);}
  function pruneCleared(){for(const category of Object.keys(cleared)){const retained=new Set(records(category).map(recordKey));for(const key of cleared[category])if(!retained.has(key))cleared[category].delete(key);}}
- const splitDefs={radio:["--rb-radio-pct","x",15,45],map:["--rb-map-pct","y",35,82],log:["--rb-log-pct","x",35,80]};
+ const splitDefs={radio:["--rb-radio-pct","x",15,45],map:["--rb-map-pct","y",35,90],log:["--rb-log-pct","x",35,80]};
  let activeSplit=null;
  function setSplit(id,value){const [prop,,min,max]=splitDefs[id];main.style.setProperty(prop,Math.max(min,Math.min(max,value))+"%");}
  function saveSplit(id){const prop=splitDefs[id][0];window.RadioUISettings.setSplit(id,parseFloat(main.style.getPropertyValue(prop)));}
