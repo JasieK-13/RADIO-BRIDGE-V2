@@ -3,3 +3,7 @@ F02 / messaging UI. Owner confirms real private PC TX/RX works; asks for chat bu
 
 ## Owner visual follow-up
 Restore horizontal PC voice strip above the dashboard (no relocation of controls into polling DOM). Larger quick chat: desktop minimum space for history, 13px wrapped message bubbles, sender/time, latest twelve entries, persistent quick chat node and scroll position. Preserve map, GPS, event log and adjustable separators; saved proportions respected within desktop minimums. Only static presentation and mocked tests changed, not voice.js or any transport/backend file. 15 chat assertions passed, changed JS parsed; browser sizing and full regression pending. Rollback to b8704a4 if necessary.
+
+
+## GPS panel removal — owner follow-up
+Quick Chat occupies the full lower-right column; removed only the obsolete GPS/chat splitter. Existing stored GPS report details and GPS log events appear in the Event Log, with teal highlight and existing GPS filter. Report detail rows are display-only, distinct from original log events; Clear/Restore operates on combined view, never deletes data. GPS storage, map layers, network and voice unchanged. Six event-view assertions passed and modified JS parsed; browser/CI pending.

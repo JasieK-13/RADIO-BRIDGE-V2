@@ -57,10 +57,16 @@
 .quick-chat-panel .panel-heading>span:first-child{display:flex;align-items:center;gap:6px}
 .activity-column{grid-template-rows:minmax(0,var(--rb-map-pct,50%)) 8px minmax(0,1fr)}
 .lower-grid{grid-template-columns:minmax(0,var(--rb-log-pct,55%)) 8px minmax(0,1fr)}
-.lower-grid .data-grid{grid-template-rows:minmax(0,var(--rb-msg-pct,74%)) 8px minmax(0,1fr)}
+.lower-grid .data-grid{grid-template-rows:minmax(0,1fr);gap:0}
 @media(min-width:1001px) and (min-height:720px){
  .activity-column{grid-template-rows:minmax(150px,min(var(--rb-map-pct,50%),calc(100% - 320px))) 8px minmax(0,1fr)}
  .lower-grid{grid-template-columns:minmax(0,min(var(--rb-log-pct,55%),calc(100% - min(340px,48%)))) 8px minmax(0,1fr)}
- .lower-grid .data-grid{grid-template-rows:minmax(220px,min(var(--rb-msg-pct,74%),calc(100% - 64px))) 8px minmax(0,1fr)}
+
 }
 @media(max-width:720px){.radio-detail{display:contents}.rb-chat{grid-template-columns:minmax(85px,35%) minmax(0,1fr)}.chat-sidebar-head,.chat-header,.chat-station{padding:5px}.chat-history{padding:6px}.chat-record{max-width:95%}.chat-compose{padding:4px}}
+
+/* GPS stays in the event log; teal accent distinguishes location records. */
+.event-table .event.gps-event{background:#d9efe9;box-shadow:inset 3px 0 #167d73}
+.event-table .event.gps-event .pill{color:#08675e;font-weight:bold}
+:root[data-theme="dark"] .event-table .event.gps-event{background:#203e3d;box-shadow:inset 3px 0 #55c7b5}
+:root[data-theme="dark"] .event-table .event.gps-event .pill{color:#8be5d3}
