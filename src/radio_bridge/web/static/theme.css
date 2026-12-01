@@ -43,3 +43,24 @@
 :root[data-theme="dark"] .leaflet-bar a:hover{background:var(--raised)}
 :root[data-theme="dark"] .leaflet-popup-close-button{color:var(--text)}
 /* Deliberately leave map tiles, fallback SVG, and custom marker/label previews unfiltered. */
+
+
+/* Desktop utility windows: fixed section bar, single scroll area and readable controls. */
+.rb-window-body:has(.rb-window-tabs){display:flex;flex-direction:column;overflow:hidden;padding:8px 10px 22px;gap:6px}
+.rb-window-tabs{display:flex;flex:none;flex-wrap:wrap;gap:4px;padding:0 0 6px;border-bottom:1px solid var(--edge)}
+.rb-window-tabs button{flex:1 1 auto;min-height:30px;margin:0;padding:5px 10px;white-space:nowrap}
+.rb-window-tabs button[aria-pressed=true],button.rb-window-open{background:#315b89;color:#fff;border-color:#234b75;box-shadow:inset 0 -2px 0 #91c5fa}
+:root[data-theme="dark"] .rb-window-tabs button[aria-pressed=true],:root[data-theme="dark"] button.rb-window-open{background:#315b89;color:#fff;border-color:#91c5fa}
+.rb-tab-content{flex:1;min-height:0;min-width:0;overflow:auto;padding:3px 4px 8px 0;scrollbar-gutter:stable}
+.rb-tab-page[hidden]{display:none!important}
+.rb-tab-page{min-width:0}
+.rb-tab-page h3:first-child{margin-top:0}
+.rb-tab-page .mini-list{height:auto;max-height:none;overflow:visible}
+.rb-tab-page .mini-item{padding:7px 5px;overflow-wrap:anywhere}
+.rb-tab-page form{max-width:100%}
+.rb-tab-page form label{margin-top:9px}
+.rb-tab-page form input:not([type=checkbox]):not([type=range]):not([type=color]),.rb-tab-page form select,.rb-tab-page form textarea{max-width:100%}
+.rb-tab-page .fingerprint{color:var(--text);font-family:Consolas,monospace;font-size:12px;line-height:1.5;white-space:normal;overflow-wrap:anywhere;user-select:text;display:block}
+.rb-tab-page .map-appearance{margin-top:0}
+.rb-tab-page .ui-preferences{margin-top:0}
+@media(max-width:500px){.rb-window-tabs button{white-space:normal;padding:4px 6px;min-height:28px}.rb-window-body:has(.rb-window-tabs){padding:6px 6px 22px}}
