@@ -5,6 +5,11 @@ __pycache__/
 .pytest_cache/
 build/
 dist/
+# Generated download page and client builds: local artefacts, never committed
+*.AppImage
+*.deb
+*.flatpak
+*.exe
 *.db
 *.db-*
 *.sqlite*

@@ -241,3 +241,13 @@ All stations need this build for a path to open: each one must publish its own e
 - Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,263,549 bytes), SHA-256 `c0db08c50249e3fd44b2fe6979cc2a35ab672bac1799e6c07b919b8481321241`
 - Linux one-file binary: `radio-bridge` (26,478,432 bytes), SHA-256 `b6b295ea92b5ddf3600364a806de4e89941278d12b5f3bb31e96649296651e1d`
 Testing builds only; not for production.
+
+**Voice-branch rebuild with chat UI (2026-12-01, feature/basic-voice 11a00c9 + 05eca53):** rebuilt after the contributor's message-centre, quick-chat, event-log and map commits. App suite 106 passed (Windows, Python 3.14.10); `node --check` clean on app.js/chat.js/voice.js/floating-windows.js/event-view.js/ui-settings.js; node suites 15, 17 and 6 assertions passed. Download page served by `packaging/lan-download-server.py` with HTTP Basic for clients beyond loopback/LAN (password supplied through the environment, not committed). Owner approved exposing port 5544 with the password gate; the UPnP mapping is 24 h and the `rb-download` container stays stopped.
+- Windows exe: `radio-bridge-windows.exe` (26,794,096 bytes), SHA-256 `06370ed61500d961be654804c517f8d160f4d502370fa82e1b43e206f67d1816`
+- Linux AppImage: `radio-bridge-0.1.0-x86_64.AppImage` (27,552,248 bytes), SHA-256 `7dccc2bf655d243d4ad88aa2367ad90e4efa408057b61fb52ac52e1c338ea402`
+- Linux .deb: `radio-bridge_0.1.0_amd64.deb` (26,425,064 bytes), SHA-256 `579632d4bc27f244b501c812422ac3bb62343d238f6e4fe52041bba3fe640e56`
+- Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,584,406 bytes), SHA-256 `110b9448d81cd2e330afb816fcb65dca049e40fc1c0f3778d68cafe062011f1f`
+- Linux one-file binary: `radio-bridge` (26,802,136 bytes), SHA-256 `cdbbbe075aa3ed13ba33c194966bf90a3c90caa411876ac23d3856e15fc02ced`
+- Verified: Windows and Linux binaries serve the new `event-view.js` page; tarball extracts, `sha256sum -c` passes and the binary runs; AppImage and .deb answer `--help`; page 200 on 127.0.0.1 and 192.168.1.45; auth matrix (401 without, 200 with, 401 wrong, 200 trusted) on a test port. Not verified: a real WAN request (no hairpin NAT on the router) and the acoustic voice path. Testing builds only; not for production.
+
+

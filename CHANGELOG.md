@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-01 — Password gate for the download page (CR-20261201-download-password)
+- Port 5544 is now served by `packaging/lan-download-server.py` on the host instead of the `rb-download` container: Docker's published ports rewrite the client address to the bridge gateway, so the LAN/WAN distinction would be lost inside a container.
+- HTTP Basic is required only for clients outside loopback/LAN/link-local/Tailscale; the trusted ranges can be replaced with `--trusted-cidr`, and `--no-auth` turns the gate off. The password comes from `--password` or `RADIO_BRIDGE_DOWNLOAD_PASSWORD`, otherwise one is generated per run and printed.
+- The app-side dashboard gate trialled earlier was reverted at the owner's request; the dashboard stays loopback-only and `--web-host`/`--web-password` do not exist.
+- `packaging/linux/build-container.sh` smoke test now polls the status endpoint for up to 30 s instead of a fixed 6 s sleep; the fixed sleep failed once when startup took longer in the container.
+- Tests: app suite **106 passed** (Windows, Python 3.14.10). Download server: no credentials → 401 with a Basic challenge, correct password → 200, wrong password → 401, trusted loopback → 200; live service on 5544 answered 200 from both `127.0.0.1` and `192.168.1.45`.
+- Owner approved exposing port 5544 **with** the password gate; the page was closed briefly while that was clarified and is now mapped again (24 h lease). Builds and the generated page stay under `dist/`, which is git-ignored.
+- Limits: cleartext Basic over HTTP, one shared password, no lockout. The UPnP mapping still publishes port 5544.
+
 ## 2026-12-01 — Networking on by default (owner request)
 - Defaults are now the previously recommended command line: `--net-port 8766`, `--net-bind 0.0.0.0`, UPnP mapping attempted, STUN lookup, and the UDP path probe. `--no-net`, `--no-upnp`, `--no-stun` and `--no-udp-path` opt out; `--wan-direct` remains as a forced alias.
 - Launching the app is enough to appear on the LAN, be reachable when the router allows it, and probe a direct UDP path.

@@ -81,8 +81,9 @@ protocol and file layout may change without migration, there is no support or wa
 here is a release. Do not use them for live, commercial, emergency or safety-critical work.
 </div>
 <h1>Radio Bridge V2 &mdash; client builds <span class="badge">STUN on startup</span></h1>
-<p>Built 2026-11-30 from <code>feature/network-net1</code>. Every build performs a STUN lookup at
-startup when networking is enabled, so a client reports its public UDP endpoint without extra flags.</p>
+<p>Built 2026-12-01 from <code>feature/basic-voice</code> (voice testing branch). Every build performs a
+STUN lookup at startup when networking is enabled, so a client reports its public UDP endpoint without
+extra flags. These builds include the browser PC-voice feature; the acoustic path is still unverified.</p>
 
 <h2>Windows &mdash; one file, no Python needed</h2>
 {button('windows', 'radio-bridge-windows.exe', 'radio-bridge-windows.exe')}
@@ -123,19 +124,26 @@ RADIO_BRIDGE_DATA_DIR=~/rb-data ./radio-bridge-0.1.0-x86_64.AppImage \\
 <li><b>Seen by hub</b> &mdash; each client is told the public address the hub observes for it
 (on the real control link, not the UDP probe).</li>
 <li><code>--wan-direct</code> is separate: it asks the router for a UPnP mapping of the control port.</li>
-<li>Self-hosted STUN/TURN (coturn) runs on the host PC at <code>84.65.223.123:3478</code> while its UPnP
+<li>Self-hosted STUN/TURN (coturn) runs on the host PC at <code>84.65.228.244:3478</code> while its UPnP
 mapping is active; point clients at it with <code>--stun-host</code>.</li>
 </ul>
 <p>Public peers are always allowed in these builds, and an inbound peer with no pinned fingerprint is
 adopted on first contact and shown as <b>unverified</b>.</p>
 <p>Protocol <b>v2</b>: a hub advertises the other stations it can reach, and a message addressed to one of
 them is relayed one hop. Protocol v1 clients are refused by a v2 host &mdash; update every device together.</p>
-<p><small>Currently mapped test host: <code>84.65.223.123</code> port <code>8766</code> while the host runs
+<p><small>Currently mapped test host: <code>84.65.228.244</code> port <code>8766</code> while the host runs
 <code>--wan-direct</code>. The mapping renews every ~25 min and disappears when the host stops.</small></p>
 
 <h2>LAN / overlay</h2>
-<p>LAN discovery auto-adds peers; Tailscale (100.64/10) and WireGuard (10.x) accepted. RF disabled; no audio yet.</p>
+<p>LAN discovery auto-adds peers; Tailscale (100.64/10) and WireGuard (10.x) accepted. RF disabled.</p>
 <p><small>Linux builds need glibc &ge; 2.35 (Ubuntu 22.04+, Debian 12+) and x86_64. Fingerprint verification is manual.</small></p>
+
+<h2>Access from outside the LAN</h2>
+<p>This download page asks for a password when you connect from beyond the local network. LAN addresses
+(loopback, 10/8, 172.16/12, 192.168/16, link-local, Tailscale 100.64/10) open it without a password.
+Ask the operator for the password if you need one.</p>
+<p><small><b>Testing only:</b> the password is checked over plain HTTP, so it is not protected against
+someone who can watch the connection. It keeps casual visitors out, nothing more.</small></p>
 </body></html>
 """
 

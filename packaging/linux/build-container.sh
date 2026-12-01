@@ -49,8 +49,22 @@ pyinstaller --clean --noconfirm --onefile --name radio-bridge \
 echo "[4/5] Smoke test (status endpoint)…"
 /src/dist/radio-bridge --port 8795 --net-port 8796 >/tmp/rb.out 2>&1 &
 PID=$!
-sleep 6
-curl -fsS http://127.0.0.1:8795/api/v1/status | head -c 240; echo
+STATUS=""
+for attempt in $(seq 1 30); do
+  if STATUS=$(curl -fsS http://127.0.0.1:8795/api/v1/status 2>/dev/null); then
+    break
+  fi
+  if ! kill -0 "$PID" 2>/dev/null; then
+    echo "binary exited during startup:"; cat /tmp/rb.out; exit 1
+  fi
+  sleep 1
+done
+if [ -z "$STATUS" ]; then
+  echo "status endpoint did not answer within 30s:"; cat /tmp/rb.out
+  kill "$PID" 2>/dev/null || true
+  exit 1
+fi
+printf '%s\n' "$STATUS" | head -c 240; echo
 kill "$PID" 2>/dev/null || true
 wait "$PID" 2>/dev/null || true
 
