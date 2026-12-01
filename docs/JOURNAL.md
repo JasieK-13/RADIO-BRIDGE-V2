@@ -215,3 +215,5 @@ Run every station with `--udp-path`; Server / Peers shows `udp {state, rtt_ms, a
 - Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,262,233 bytes), SHA-256 `bd16f8e644de34f4012fe0eb5874773bbedc137af710ffb71bfac8b617eee643`
 - Linux one-file binary: `radio-bridge` (26,477,224 bytes), SHA-256 `2fb7a67ee83e2a9d9639a79b4324dbb025b64d6bb1b54a53cab320c270cee4ec`
 Docker Desktop had to be started for the Linux container build. Page regenerated.
+
+**Networking defaults (owner request 2026-12-01):** "make the commands burned into default". The app now starts with the control port 8766 bound to 0.0.0.0, attempts a UPnP mapping, runs the STUN lookup and the UDP path probe without any flags. Opt-outs: `--no-net`, `--no-upnp`, `--no-stun`, `--no-udp-path`. Tests run the spawned instances with explicit loopback and opt-outs so they do not touch the host network.

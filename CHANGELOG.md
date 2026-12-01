@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-01 — Networking on by default (owner request)
+- Defaults are now the previously recommended command line: `--net-port 8766`, `--net-bind 0.0.0.0`, UPnP mapping attempted, STUN lookup, and the UDP path probe. `--no-net`, `--no-upnp`, `--no-stun` and `--no-udp-path` opt out; `--wan-direct` remains as a forced alias.
+- Launching the app is enough to appear on the LAN, be reachable when the router allows it, and probe a direct UDP path.
+- Test fixture now passes explicit loopback/no-UPnP/no-UDP flags so tests stay isolated. 94 passed.
+
 ## 2026-11-30 — UDP hole-punch probe (concept, feature/network-net1)
 - New `--udp-path`: binds a UDP socket, STUN-discovers its public endpoint on that socket, exchanges endpoint + one-time token in a `UDP_INFO` frame over the authenticated TCP link, and probes both ways. Only datagrams carrying the published token are accepted; only probe/reply traffic is exchanged.
 - Status per peer: `udp {state, rtt_ms, addr}`; `NETWORK` event when a path opens. No private data, no control frames, no media.

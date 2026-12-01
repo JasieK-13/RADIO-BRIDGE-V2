@@ -10,14 +10,18 @@ from .web.server import create_app
 def main():
     parser = argparse.ArgumentParser(description="Radio Bridge V2 — local simulation")
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--net-port", type=int, default=0,
-                        help="peer control port; 0 disables networking")
-    parser.add_argument("--net-bind", default="127.0.0.1",
-                        help="control listener address (loopback or private LAN/overlay only)")
+    parser.add_argument("--net-port", type=int, default=8766,
+                        help="peer control port (default 8766; 0 disables networking)")
+    parser.add_argument("--net-bind", default="0.0.0.0",
+                        help="control listener address (default 0.0.0.0)")
+    parser.add_argument("--no-net", action="store_true",
+                        help="disable peer networking entirely (equivalent to --net-port 0)")
     parser.add_argument("--wan-direct", action="store_true",
                         help="force a UPnP mapping (now attempted by default on a LAN bind)")
-    parser.add_argument("--udp-path", action="store_true",
-                        help="experimental: probe a direct UDP path with connected peers (probes only)")
+    parser.add_argument("--udp-path", dest="udp_path", action="store_true", default=True,
+                        help="probe a direct UDP path with connected peers (default on; probes only)")
+    parser.add_argument("--no-udp-path", dest="udp_path", action="store_false",
+                        help="disable the direct UDP path probe")
     parser.add_argument("--no-upnp", action="store_true",
                         help="do not attempt a UPnP mapping; this station only dials out")
     parser.add_argument("--allow-public-peers", action="store_true",
@@ -30,6 +34,8 @@ def main():
                         help="skip the startup STUN lookup (it runs by default when networking is enabled)")
     parser.add_argument("--open-browser", action="store_true")
     args = parser.parse_args()
+    if args.no_net:
+        args.net_port = 0
     if not 1024 <= args.port <= 65535:
         parser.error("port must be between 1024 and 65535")
     if args.net_port and not 1024 <= args.net_port <= 65535:
@@ -46,7 +52,8 @@ def main():
     logging.basicConfig(level=logging.INFO, handlers=[handler, logging.StreamHandler()], format="%(asctime)s %(levelname)s %(message)s")
     logging.info("Simulation mode, RF disabled. Data directory: %s", directory)
     if args.net_port:
-        logging.info("Peer networking enabled on %s:%s (TLS pinned)", net_bind, args.net_port)
+        logging.info("Peer networking enabled by default on %s:%s (disable with --no-net)",
+                     net_bind, args.net_port)
         if not args.no_stun:
             logging.info("STUN lookup on startup: %s:%s",
                          args.stun_host or "stun.l.google.com", args.stun_port or 19302)
