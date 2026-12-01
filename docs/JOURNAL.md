@@ -217,3 +217,11 @@ Run every station with `--udp-path`; Server / Peers shows `udp {state, rtt_ms, a
 Docker Desktop had to be started for the Linux container build. Page regenerated.
 
 **Networking defaults (owner request 2026-12-01):** "make the commands burned into default". The app now starts with the control port 8766 bound to 0.0.0.0, attempts a UPnP mapping, runs the STUN lookup and the UDP path probe without any flags. Opt-outs: `--no-net`, `--no-upnp`, `--no-stun`, `--no-udp-path`. Tests run the spawned instances with explicit loopback and opt-outs so they do not touch the host network.
+
+**Testing builds 2026-12-01 (681c2e1):** networking, UPnP, STUN and the UDP path probe are on by default. The download page now carries a TESTING BUILDS / NOT FOR PRODUCTION disclaimer.
+- Windows exe: `radio-bridge-windows.exe` (26,255,091 bytes), SHA-256 `9273ce5442d032c19015ea93304ab8284ca104d717d3080e7d47096c4e0b9b74`
+- Linux AppImage: `radio-bridge-0.1.0-x86_64.AppImage` (27,228,664 bytes), SHA-256 `53b31941b6794210c03020ea4ff6127272150dd4eec444f13cdaaa125f29afba`
+- Linux .deb: `radio-bridge_0.1.0_amd64.deb` (26,102,846 bytes), SHA-256 `b9db2c7dcaa8046fa538329dcc5d6de5c3a704c6a1bc914713858739e2e65e5e`
+- Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,262,246 bytes), SHA-256 `c0c5950c674f4959d9f753e6b9ff97152e3e1b5a85925ae32cc94782a4221a8b`
+- Linux one-file binary: `radio-bridge` (26,477,080 bytes), SHA-256 `2d06b13778d78ab4b85ed62ae44b61ae1db0812bb95e09c85edb6189088bc014`
+Not a release: RF disabled, protocol may change without migration, no warranty.
