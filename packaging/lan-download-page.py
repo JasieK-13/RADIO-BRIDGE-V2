@@ -72,7 +72,14 @@ pre{{padding:10px;overflow:auto}}
 a.button{{display:inline-block;background:#315b89;color:#fff;padding:12px 20px;text-decoration:none;border-radius:3px;margin:8px 0;font-weight:bold}}
 a.alt{{color:#315b89}}small{{color:#666}}
 .badge{{background:#dbe7d5;border:1px solid #9fbe8f;color:#315b26;font-size:11px;padding:1px 6px;border-radius:3px}}
+.disclaimer{{background:#fbe9e7;border:2px solid #c0392b;color:#7b241c;padding:12px 16px;border-radius:4px;font-size:13px;margin-bottom:18px}}
 </style></head><body>
+<div class="disclaimer">
+<strong>TESTING BUILDS &mdash; NOT FOR PRODUCTION.</strong>
+These binaries are for development and controlled testing only. RF output is disabled, the control
+protocol and file layout may change without migration, there is no support or warranty, and nothing
+here is a release. Do not use them for live, commercial, emergency or safety-critical work.
+</div>
 <h1>Radio Bridge V2 &mdash; client builds <span class="badge">STUN on startup</span></h1>
 <p>Built 2026-11-30 from <code>feature/network-net1</code>. Every build performs a STUN lookup at
 startup when networking is enabled, so a client reports its public UDP endpoint without extra flags.</p>

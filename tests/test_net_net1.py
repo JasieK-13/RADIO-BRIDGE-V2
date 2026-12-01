@@ -812,7 +812,8 @@ class Instance:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "radio_bridge", "--port", str(self.ui_port),
-             "--net-port", str(self.net_port)],
+             "--net-port", str(self.net_port), "--net-bind", "127.0.0.1",
+             "--no-upnp", "--no-udp-path"],
             cwd=str(ROOT), env=env, stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self._wait_ready()

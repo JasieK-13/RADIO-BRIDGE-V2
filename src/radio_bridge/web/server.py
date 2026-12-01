@@ -16,7 +16,7 @@ class Action(BaseModel):
 
 def create_app(directory=None, net_port=0, net_bind="127.0.0.1", wan_direct=False,
                allow_public_peers=None, stun=True, stun_host=None, stun_port=None,
-               udp_path=False):
+               udp_path=False, shutdown=None):
     @asynccontextmanager
     async def lifespan(app):
         gateway = Gateway(directory)
@@ -77,6 +77,18 @@ def create_app(directory=None, net_port=0, net_bind="127.0.0.1", wan_direct=Fals
     @app.get("/api/v1/diagnostics")
     def diagnostics():
         return {"mode": "simulation", "rf_enabled": False, "tools": discover()}
+
+    @app.post("/api/v1/shutdown")
+    def shutdown_station(request: Request):
+        # Loopback UI only: stop the server so the lifespan can remove the
+        # UPnP mapping and close links cleanly.
+        client = (request.client.host if request.client else "") or ""
+        if client not in ("127.0.0.1", "::1", "testclient"):
+            raise HTTPException(403, "shutdown is local only")
+        if shutdown is None:
+            raise HTTPException(409, "shutdown is not available")
+        shutdown()
+        return {"ok": True}
 
     @app.post("/api/v1/actions")
     def dispatch(action: Action, request: Request):

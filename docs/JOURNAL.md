@@ -207,3 +207,29 @@ Hub restarted from source at the same commit (UPnP mapping recreated, Full Cone)
 - Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,261,738 bytes), SHA-256 `66b5f1cb222ef00d210c59b847986f3c91181971d2bbd9a45a8d81b7902cb2e9`
 - Linux one-file binary: `radio-bridge` (26,476,728 bytes), SHA-256 `1a71b71323247d055bd6a739d35f6388c83118d01c62d63f450dfe8e68716cfe`
 Run every station with `--udp-path`; Server / Peers shows `udp {state, rtt_ms, addr}` per peer. Probes only; the control link stays on TCP.
+
+**Rebuild 2026-12-01 (c611db0):** fresh Windows and Linux builds, no source change since the UDP hole-punch concept.
+- Windows exe: `radio-bridge-windows.exe` (26,255,079 bytes), SHA-256 `2aa3639a611f9fa232c420726703a8056522d82d259a8d21ffb0dbc149ca273f`
+- Linux AppImage: `radio-bridge-0.1.0-x86_64.AppImage` (27,232,760 bytes), SHA-256 `3508757c012bc90aff71dacfee2201b02c50ac403115f524c38083bcd439f27f`
+- Linux .deb: `radio-bridge_0.1.0_amd64.deb` (26,102,610 bytes), SHA-256 `57f46f9ab8a4242204cc1c39248eb4579180a828f2abcec2fe63831cc5b9ef4d`
+- Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,262,233 bytes), SHA-256 `bd16f8e644de34f4012fe0eb5874773bbedc137af710ffb71bfac8b617eee643`
+- Linux one-file binary: `radio-bridge` (26,477,224 bytes), SHA-256 `2fb7a67ee83e2a9d9639a79b4324dbb025b64d6bb1b54a53cab320c270cee4ec`
+Docker Desktop had to be started for the Linux container build. Page regenerated.
+
+**Networking defaults (owner request 2026-12-01):** "make the commands burned into default". The app now starts with the control port 8766 bound to 0.0.0.0, attempts a UPnP mapping, runs the STUN lookup and the UDP path probe without any flags. Opt-outs: `--no-net`, `--no-upnp`, `--no-stun`, `--no-udp-path`. Tests run the spawned instances with explicit loopback and opt-outs so they do not touch the host network.
+
+**Testing builds 2026-12-01 (681c2e1):** networking, UPnP, STUN and the UDP path probe are on by default. The download page now carries a TESTING BUILDS / NOT FOR PRODUCTION disclaimer.
+- Windows exe: `radio-bridge-windows.exe` (26,255,091 bytes), SHA-256 `9273ce5442d032c19015ea93304ab8284ca104d717d3080e7d47096c4e0b9b74`
+- Linux AppImage: `radio-bridge-0.1.0-x86_64.AppImage` (27,228,664 bytes), SHA-256 `53b31941b6794210c03020ea4ff6127272150dd4eec444f13cdaaa125f29afba`
+- Linux .deb: `radio-bridge_0.1.0_amd64.deb` (26,102,846 bytes), SHA-256 `b9db2c7dcaa8046fa538329dcc5d6de5c3a704c6a1bc914713858739e2e65e5e`
+- Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,262,246 bytes), SHA-256 `c0c5950c674f4959d9f753e6b9ff97152e3e1b5a85925ae32cc94782a4221a8b`
+- Linux one-file binary: `radio-bridge` (26,477,080 bytes), SHA-256 `2d06b13778d78ab4b85ed62ae44b61ae1db0812bb95e09c85edb6189088bc014`
+Not a release: RF disabled, protocol may change without migration, no warranty.
+
+**UDP-path STUN fix builds (2026-12-01, 4686989):** the UDP path resolved its STUN host before sending, so the probe now actually starts. The hub's own lookup was always fine.
+- Windows exe: `radio-bridge-windows.exe` (26,253,681 bytes), SHA-256 `d1161f6ebd578d19d047def2a1b343c27c23c4521dca3b450d6efa889eb6f4c4`
+- Linux AppImage: `radio-bridge-0.1.0-x86_64.AppImage` (27,228,664 bytes), SHA-256 `be246aa7d038ac7df4f804fda2baf157beda3c396999e057ab02a27a858fc309`
+- Linux .deb: `radio-bridge_0.1.0_amd64.deb` (26,102,728 bytes), SHA-256 `a66e71ca820c3bd5b02ac7e72e0e80a3f5a53a6095fe26d141e660351a86eee7`
+- Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,262,062 bytes), SHA-256 `a4807ff9959f1d9b6709815b85a050bd3bbf18801723be65608177356ca45e65`
+- Linux one-file binary: `radio-bridge` (26,476,704 bytes), SHA-256 `49d9ad8b9a452d9739e3831f25764c63e79029ec04e26741dc6b200b43d5bd79`
+All stations need this build for a path to open: each one must publish its own endpoint. Probe only; the control link stays on TCP.
