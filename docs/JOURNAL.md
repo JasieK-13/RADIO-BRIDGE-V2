@@ -225,3 +225,11 @@ Docker Desktop had to be started for the Linux container build. Page regenerated
 - Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,262,246 bytes), SHA-256 `c0c5950c674f4959d9f753e6b9ff97152e3e1b5a85925ae32cc94782a4221a8b`
 - Linux one-file binary: `radio-bridge` (26,477,080 bytes), SHA-256 `2d06b13778d78ab4b85ed62ae44b61ae1db0812bb95e09c85edb6189088bc014`
 Not a release: RF disabled, protocol may change without migration, no warranty.
+
+**UDP-path STUN fix builds (2026-12-01, 4686989):** the UDP path resolved its STUN host before sending, so the probe now actually starts. The hub's own lookup was always fine.
+- Windows exe: `radio-bridge-windows.exe` (26,253,681 bytes), SHA-256 `d1161f6ebd578d19d047def2a1b343c27c23c4521dca3b450d6efa889eb6f4c4`
+- Linux AppImage: `radio-bridge-0.1.0-x86_64.AppImage` (27,228,664 bytes), SHA-256 `be246aa7d038ac7df4f804fda2baf157beda3c396999e057ab02a27a858fc309`
+- Linux .deb: `radio-bridge_0.1.0_amd64.deb` (26,102,728 bytes), SHA-256 `a66e71ca820c3bd5b02ac7e72e0e80a3f5a53a6095fe26d141e660351a86eee7`
+- Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,262,062 bytes), SHA-256 `a4807ff9959f1d9b6709815b85a050bd3bbf18801723be65608177356ca45e65`
+- Linux one-file binary: `radio-bridge` (26,476,704 bytes), SHA-256 `49d9ad8b9a452d9739e3831f25764c63e79029ec04e26741dc6b200b43d5bd79`
+All stations need this build for a path to open: each one must publish its own endpoint. Probe only; the control link stays on TCP.
