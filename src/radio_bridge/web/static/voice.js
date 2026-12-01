@@ -5,6 +5,11 @@
  if(!root||location.protocol==="file:")return;
  const enable=root.querySelector("#voice-enable"),target=root.querySelector("#voice-target"),ptt=root.querySelector("#voice-ptt"),relay=root.querySelector("#voice-relay"),status=root.querySelector("#voice-status"),tx=root.querySelector("#voice-tx"),rx=root.querySelector("#voice-rx"),volume=root.querySelector("#voice-volume");
  let socket=null,ctx=null,gain=null,held=false,stream=null,node=null,source=null,epoch=0,ready=false,active=false,receiving=false,next=0,choiceKey="",sources=new Set(),timer=null;
+ const volumeReadout=root.querySelector("#voice-volume-value");
+ const volumeKey="radio-bridge.voice.volume.v1";
+ function updateVolume(persist=false){const value=Math.max(0,Math.min(100,Math.round(Number(volume.value)||0)));volume.value=String(value);if(volumeReadout)volumeReadout.textContent=value+"%";if(gain)gain.gain.value=value/100;if(persist){try{localStorage.setItem(volumeKey,String(value));}catch{}}}
+ try{const saved=localStorage.getItem(volumeKey);if(saved!==null&&saved.trim()!==""&&Number.isFinite(Number(saved)))volume.value=String(Math.max(0,Math.min(100,Number(saved))));}catch{}
+ updateVolume();
  function send(obj){if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify(obj));}
  function mute(){
    held=false;active=false;epoch++;clearTimeout(timer);timer=null;
@@ -49,7 +54,7 @@
    if(socket){const old=socket;socket=null;old.close();disconnected();return;}
    enable.disabled=true;
    try{
-     if(!ctx){ctx=new AudioContext({sampleRate:16000});if(ctx.sampleRate!==16000)throw Error("16 kHz audio unavailable");gain=ctx.createGain();gain.gain.value=Number(volume.value)/100;gain.connect(ctx.destination);await ctx.audioWorklet.addModule("voice-worklet.js");}
+     if(!ctx){ctx=new AudioContext({sampleRate:16000});if(ctx.sampleRate!==16000)throw Error("16 kHz audio unavailable");gain=ctx.createGain();updateVolume();gain.connect(ctx.destination);await ctx.audioWorklet.addModule("voice-worklet.js");}
      await ctx.resume();
      const ws=new WebSocket("ws://"+location.host+"/api/v1/voice");socket=ws;ws.binaryType="arraybuffer";
      ws.onopen=()=>{if(socket!==ws)return;ready=true;enable.disabled=false;enable.textContent="Disable voice";relay.disabled=false;status.textContent="Select a verified station";};
@@ -60,7 +65,8 @@
  });
  target.addEventListener("change",()=>{mute();clearPlayback();let route=[];try{route=JSON.parse(target.value);}catch{}send({action:"select",peer:route[0]||null,to:route[1]??null});});
  relay.addEventListener("change",()=>send({action:"relay",enabled:relay.checked}));
- volume.addEventListener("input",()=>{if(gain)gain.gain.value=Number(volume.value)/100;});
+ volume.addEventListener("input",()=>updateVolume());
+ volume.addEventListener("change",()=>updateVolume(true));
  async function press(){
    if(held||ptt.disabled||!ready||receiving)return;
    held=true;const token=++epoch;ptt.classList.add("voice-held");ptt.setAttribute("aria-pressed","true");target.disabled=true;

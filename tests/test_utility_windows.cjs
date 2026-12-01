@@ -51,6 +51,16 @@ function run(source){
  check(box.offsetWidth<=360&&box.offsetHeight<=288,"reset respects viewport");
  w.close("settings");
  check(host.children.length===0,"explicit close");
+ window.innerWidth=1200;window.innerHeight=800;
+ saved.peers={x:0,y:0,w:1100,h:790};
+ w.open("peers",section);box=host.children[0];
+ check(box.offsetHeight===540,"oversized saved peer window capped");
+ w.close("peers");w.open("messages",section);box=host.children[0];
+ check(box.offsetWidth===640&&box.offsetHeight===420,"smaller messages default");
+ w.close("messages");saved.messages={x:0,y:0,w:1100,h:790};w.open("messages",section);box=host.children[0];
+ check(box.offsetHeight===480,"oversized saved message window capped");
+ window.innerHeight=400;winEvents.resize();
+ check(box.offsetHeight<=320,"compact windows cap at 80 percent of screen");
  return count;
 }
 if(typeof module!=="undefined"){module.exports=run;if(require.main===module){const fs=require("node:fs"),path=require("node:path");console.log(run(fs.readFileSync(path.join(__dirname,"../src/radio_bridge/web/static/floating-windows.js"),"utf8"))+" utility window assertions passed");}}

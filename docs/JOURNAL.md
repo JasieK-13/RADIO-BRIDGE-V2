@@ -233,3 +233,11 @@ Not a release: RF disabled, protocol may change without migration, no warranty.
 - Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,262,062 bytes), SHA-256 `a4807ff9959f1d9b6709815b85a050bd3bbf18801723be65608177356ca45e65`
 - Linux one-file binary: `radio-bridge` (26,476,704 bytes), SHA-256 `49d9ad8b9a452d9739e3831f25764c63e79029ec04e26741dc6b200b43d5bd79`
 All stations need this build for a path to open: each one must publish its own endpoint. Probe only; the control link stays on TCP.
+
+**Shutdown-endpoint builds (2026-12-01, d807893):** Windows and Linux builds including the local shutdown endpoint (`POST /api/v1/shutdown`), the SIGBREAK handler and `stop-radio-bridge.ps1`.
+- Windows exe: `radio-bridge-windows.exe` (26,256,151 bytes), SHA-256 `57c429a3792b9cf042e3014e0d44eaa8d84c7ccb29ed3162df47c18727c5e3e5`
+- Linux AppImage: `radio-bridge-0.1.0-x86_64.AppImage` (27,232,760 bytes), SHA-256 `b536b14641ba9f53da69b1351396d7044737f7e10e2472749a23c4b73b37c13b`
+- Linux .deb: `radio-bridge_0.1.0_amd64.deb` (26,103,942 bytes), SHA-256 `fd7e4e262870c1bf5db81ecab51f1cba6927b85ea445f7556cc022dfd8808b30`
+- Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,263,549 bytes), SHA-256 `c0db08c50249e3fd44b2fe6979cc2a35ab672bac1799e6c07b919b8481321241`
+- Linux one-file binary: `radio-bridge` (26,478,432 bytes), SHA-256 `b6b295ea92b5ddf3600364a806de4e89941278d12b5f3bb31e96649296651e1d`
+Testing builds only; not for production.

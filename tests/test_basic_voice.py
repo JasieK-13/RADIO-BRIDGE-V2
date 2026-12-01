@@ -110,3 +110,41 @@ def test_voice_queue_bounded_and_end_flushes():
     l.send_voice(frame(kind="end",pcm=""))
     assert len(l._voice_queue)==1
     assert l._voice_queue[0][1]["kind"]=="end"
+
+
+def test_legacy_peer_never_receives_voice():
+    l=Link(None,"legacy",None,None,False,None,"fp","A","A",2,["control_v1","peer_text"])
+    l.session="session"
+    assert not l.send_voice(frame())
+    assert not l.send(frame())
+    assert not l._voice_queue and l._queue.empty()
+    assert l.send({"type":"PING","session":"session","t_ms":5})
+    assert l._queue.qsize()==1
+
+def test_voice_is_not_counted_as_control_traffic():
+    import asyncio
+    from radio_bridge.net.protocol import MAX_MESSAGES_PER_WINDOW, PROTOCOL_VERSION
+    received=[]
+    manager=SimpleNamespace(voice=SimpleNamespace(incoming=lambda link,m: received.append(m)))
+    async def exercise():
+        l=Link(manager,"p",None,None,False,None,"fp","A","A",PROTOCOL_VERSION,[CAP,"control_v1","peer_text"])
+        l.session="session"
+        for i in range(25):
+            await l._handle(frame(seq=i))
+        assert len(received)==25
+        assert len(l._recv_times)==0
+        await l._handle({"type":"PING","session":"session","seq":26,"t_ms":5})
+        assert len(l._recv_times)==1 and l._queue.qsize()==1
+        assert MAX_MESSAGES_PER_WINDOW==40
+        await l._handle(frame(seq=27,session="other"))
+        await l._handle(frame(seq=True))
+        assert len(received)==25
+        assert not l.closed
+    asyncio.run(exercise())
+
+def test_voice_invalid_outbound_frame_not_queued():
+    l=Link(None,"p",None,None,False,None,"fp","A","A",2,[CAP])
+    l.session="session"
+    assert not l.send_voice(frame(session="other"))
+    assert not l.send_voice(frame(pcm="invalid"))
+    assert not l._voice_queue and l.sent_seq==0

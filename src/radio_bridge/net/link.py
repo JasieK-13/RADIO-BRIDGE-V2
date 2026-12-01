@@ -80,6 +80,8 @@ class Link:
 
     def send(self, message):
         """Queue a message; returns False once closed. Drops oldest on overflow."""
+        if message.get("type") == "VOICE":
+            return self.send_voice(message)
         if self.closed:
             return False
         message["seq"] = self.sent_seq
@@ -100,6 +102,8 @@ class Link:
             return False
         message = dict(message)
         message["seq"] = self.sent_seq
+        if message.get("type") != "VOICE" or message.get("session") != self.session or validate(message):
+            return False
         self.sent_seq += 1
         if message["kind"] == "end":
             self._voice_queue = collections.deque((item for item in self._voice_queue if item[1].get("call") != message["call"]), maxlen=4)

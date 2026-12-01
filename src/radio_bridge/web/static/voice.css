@@ -4,7 +4,10 @@
 #voice-console select{max-width:230px;color:var(--text);background:var(--panel);border:1px solid var(--edge)}
 #voice-console label{display:flex;align-items:center;gap:4px;margin:0;color:var(--muted)}
 #voice-console input{width:auto;margin:0}
-#voice-console input[type=range]{width:75px}
+#voice-console input[type=range]{appearance:auto;-webkit-appearance:auto;flex:0 0 100px;width:100px;min-width:100px;height:22px;padding:0;border:0;background:transparent;box-shadow:none;accent-color:#5485ba;cursor:pointer;vertical-align:middle;touch-action:pan-y}
+:root[data-theme="dark"] #voice-console input[type=range]{border:0;background:transparent;accent-color:#91c5fa}
+#voice-console .voice-volume-label{white-space:nowrap;gap:6px}
+#voice-volume-value{min-width:34px;text-align:right;font-variant-numeric:tabular-nums;color:var(--text)}
 #voice-console .voice-indicator{padding:3px 6px;border:1px solid var(--edge);font-weight:bold;color:var(--muted);white-space:nowrap}
 #voice-tx.active{background:#a62d36;color:#fff;border-color:#a62d36}
 #voice-rx.active{background:#17602c;color:#fff;border-color:#17602c}

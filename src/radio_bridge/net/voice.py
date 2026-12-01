@@ -12,6 +12,8 @@ GAP = .45
 MAX_CALL = 60
 
 def valid_voice(m):
+    if type(m.get("seq")) is not int or m["seq"] < 0:
+        return "invalid voice sequence"
     if type(m.get("call")) is not str or len(m["call"]) != 32:
         return "invalid voice call"
     try:

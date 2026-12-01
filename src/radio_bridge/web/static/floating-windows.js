@@ -5,7 +5,9 @@
   const windows=new Map();
   let depth=1100;
   const lastTabs=new Map();
-  const standardSize=id=>({w:["settings","peers","messages"].includes(id)?700:420,h:["settings","peers","messages"].includes(id)?500:220});
+  const standardSize=id=>({settings:{w:700,h:500},peers:{w:700,h:480},messages:{w:640,h:420}}[id]||{w:420,h:220});
+  const compact=id=>id==="peers"||id==="messages";
+  function maxSize(id){const w=Math.max(1,window.innerWidth),h=Math.max(1,window.innerHeight-12);return {w:compact(id)?Math.min(w,Math.max(Math.min(250,w),Math.floor(w*.94))):w,h:compact(id)?Math.min(h,Math.max(Math.min(140,h),Math.floor(window.innerHeight*.80)),id==="peers"?540:480):h};}
   function syncButtons(){for(const b of document.querySelectorAll('[data-open]')){const active=windows.has(b.dataset.open);b.setAttribute('aria-expanded',String(active));b.classList.toggle('rb-window-open',active);}}
   function closeWindow(id,focus=true){const item=windows.get(id);if(!item)return;windows.delete(id);item.win.remove();syncButtons();if(focus)document.querySelector('#nav [data-open="'+id+'"]')?.focus({preventScroll:true});}
   function activateTab(id,item,index,restore=true){
@@ -27,12 +29,13 @@
     win.style.top=Math.max(0,Math.min(maxY,y))+"px";
   }
   function saveRect(id,win){const r=win.getBoundingClientRect();window.RadioUISettings.setWindow(id,{x:r.left,y:r.top,w:r.width,h:r.height});}
-  function fit(win,rect){
-    win.style.width=Math.min(window.innerWidth,Math.max(Math.min(250,window.innerWidth),rect.w))+"px";
-    win.style.height=Math.min(Math.max(1,window.innerHeight-12),Math.max(Math.min(140,Math.max(1,window.innerHeight-12)),rect.h))+"px";
+  function fit(id,win,rect){
+    const max=maxSize(id);
+    win.style.width=Math.min(max.w,Math.max(Math.min(250,max.w),rect.w))+"px";
+    win.style.height=Math.min(max.h,Math.max(Math.min(140,max.h),rect.h))+"px";
     clamp(win,rect.x,rect.y);
   }
-  function defaultPosition(id,win,offset=0){const {w,h}=standardSize(id);fit(win,{w,h,x:Math.max(8,(window.innerWidth-Math.min(w,window.innerWidth))/2)+offset,y:Math.max(8,(window.innerHeight-Math.min(h,window.innerHeight-12))/2)+offset});}
+  function defaultPosition(id,win,offset=0){const size=standardSize(id),max=maxSize(id),w=Math.min(size.w,max.w),h=Math.min(size.h,max.h);fit(id,win,{w,h,x:Math.max(0,(window.innerWidth-w)/2)+offset,y:Math.max(0,(window.innerHeight-h)/2)+offset});}
   function refresh(id,section){
     const item=windows.get(id);if(!item||!section)return;
     item.title.textContent=section.title;
@@ -65,7 +68,7 @@
     const item={win,title,body,html:body.innerHTML,pending:null,scrolls:new Map()};windows.set(id,item);
     activateTab(id,item,lastTabs.get(id),false);syncButtons();
     body.addEventListener("click",e=>{const button=e.target.closest("[data-window-tab]");if(button){activateTab(id,item,button.dataset.windowTab);return;}});
-    raise(win);const saved=window.RadioUISettings.windowRect(id);if(saved)fit(win,saved);else defaultPosition(id,win,(windows.size-1)*24);
+    raise(win);const saved=window.RadioUISettings.windowRect(id);if(saved)fit(id,win,saved);else defaultPosition(id,win,(windows.size-1)*24);
     close.addEventListener("click",()=>closeWindow(id));
     win.addEventListener("pointerdown",()=>raise(win));
     win.addEventListener("focusin",()=>raise(win));
@@ -88,7 +91,7 @@
     let sizing=null;
     function resizeTo(width,height){
       const r=win.getBoundingClientRect();
-      const maxW=Math.max(1,window.innerWidth-r.left),maxH=Math.max(1,window.innerHeight-r.top);
+      const max=maxSize(id),maxW=Math.min(max.w,Math.max(1,window.innerWidth-r.left)),maxH=Math.min(max.h,Math.max(1,window.innerHeight-r.top));
       win.style.width=Math.min(maxW,Math.max(Math.min(250,maxW),width))+"px";
       win.style.height=Math.min(maxH,Math.max(Math.min(140,maxH),height))+"px";
     }
@@ -114,7 +117,7 @@
   }
   function toggle(id,section){if(windows.has(id))closeWindow(id);else open(id,section);}
   function refreshAll(sections){for(const id of windows.keys())refresh(id,sections[id]);syncButtons();}
-  window.addEventListener("resize",()=>{for(const {win} of windows.values()){const r=win.getBoundingClientRect();fit(win,{x:r.left,y:r.top,w:r.width,h:r.height});}});
+  window.addEventListener("resize",()=>{for(const [id,{win}] of windows){const r=win.getBoundingClientRect();fit(id,win,{x:r.left,y:r.top,w:r.width,h:r.height});}});
   document.addEventListener("rb-layout-reset",()=>{let i=0;for(const [id,{win}] of windows)defaultPosition(id,win,(i++)*24);});
   window.RadioWindows={open,toggle,close:closeWindow,refreshAll,host,standardSize};
 })();
