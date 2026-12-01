@@ -75,8 +75,15 @@ class UdpPath(asyncio.DatagramProtocol):
         loop = asyncio.get_running_loop()
         future = loop.create_future()
         self._stun = (transaction, future)
+        # Resolve first: asyncio datagram transports do not accept hostnames
+        # here (the datagram is silently dropped on Windows).
+        try:
+            address = socket.gethostbyname(host)
+        except OSError:
+            self._stun = None
+            return None
         self.transport.sendto(struct.pack("!HHI", 0x0001, 0, 0x2112A442) + transaction,
-                              (host, port))
+                              (address, port))
         try:
             data = await asyncio.wait_for(future, timeout)
         except asyncio.TimeoutError:
