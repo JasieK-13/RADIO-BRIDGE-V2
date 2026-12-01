@@ -22,10 +22,11 @@
  }
  function clearPlayback(){for(const s of sources){try{s.stop();}catch{}}sources.clear();next=0;}
  function updateControls(s){
-   const routes=s.routes||[], key=JSON.stringify(routes);
+   const routes=s.routes||[],blocked=s.blocked||[],key=JSON.stringify([routes,blocked]);
    if(key!==choiceKey){
      choiceKey=key;target.replaceChildren(new Option("Select voice station",""));
      for(const route of routes){const v=JSON.stringify([route.peer,route.to]);target.add(new Option(route.name,v));}
+     for(const peer of blocked){const option=new Option(peer.name+" — "+peer.reason,"blocked:"+peer.peer);option.disabled=true;target.add(option);}
    }
    target.value=s.selected?JSON.stringify(s.selected):"";
    relay.checked=!!s.relay;
@@ -37,7 +38,7 @@
    if(active&&!s.tx)mute();
    target.disabled=!ready||held;
    ptt.disabled=!ready||!s.selected||receiving;
-   status.textContent=s.error||(!routes.length?"No verified voice-capable peers":s.selected?"Ready · PC audio only":"Select a station");
+   status.textContent=s.error||(!routes.length?(blocked.length?blocked[0].name+": "+blocked[0].reason:"No connected voice-capable peers"):s.selected?"Ready · PC audio only":"Select a station");
  }
  function play(raw){
    if(!receiving||held||!ctx||ctx.state!=="running"||raw.byteLength!==1280)return;

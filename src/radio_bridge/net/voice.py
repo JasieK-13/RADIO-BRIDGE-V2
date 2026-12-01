@@ -61,6 +61,26 @@ class Voice:
                 peer.get("enabled", True) and peer.get("verified") is True and
                 peer.get("fingerprint") == link.remote_fingerprint and CAP in link.remote_caps)
 
+    def blocked_routes(self):
+        """Explain why connected peers cannot carry voice; never grant trust here."""
+        result = []
+        for pid, link in self.manager.links.items():
+            if link.closed or self.trusted(link):
+                continue
+            peer = self.manager.peers.get(pid, {})
+            if not peer.get("enabled", True):
+                reason = "Peer disabled"
+            elif CAP not in link.remote_caps:
+                reason = "Remote needs basic-voice update"
+            elif peer.get("fingerprint") != link.remote_fingerprint:
+                reason = "Fingerprint mismatch or not pinned"
+            elif peer.get("verified") is not True:
+                reason = "Verify fingerprint in Server / Peers"
+            else:
+                reason = "Voice route unavailable"
+            result.append({"peer":pid,"name":link.remote_name or link.remote_id,"reason":reason})
+        return result
+
     def routes(self):
         result = []
         for pid, link in self.manager.links.items():
@@ -172,7 +192,7 @@ class Voice:
 
     def status(self):
         self.tick()
-        return {"type":"status","routes":self.routes(),"tx":bool(self.tx),
+        return {"type":"status","routes":self.routes(),"blocked":self.blocked_routes(),"tx":bool(self.tx),
                 "rx":bool(self.rx),"relay":self.relay,"error":self.error,
                 "selected":list(self.selected) if self.selected else None}
 

@@ -148,3 +148,18 @@ def test_voice_invalid_outbound_frame_not_queued():
     assert not l.send_voice(frame(session="other"))
     assert not l.send_voice(frame(pcm="invalid"))
     assert not l._voice_queue and l.sent_seq==0
+
+
+def test_blocked_voice_routes_explain_reason_without_bypassing_trust():
+    v,a,b=fixture()
+    v.manager.peers["p1"]["verified"]=False
+    b.remote_caps=["control_v1","peer_text"]
+    assert not v.routes()
+    blocked={p["peer"]:p["reason"] for p in v.status()["blocked"]}
+    assert "Verify fingerprint" in blocked["p1"]
+    assert "update" in blocked["p2"]
+    v.select("p1",None)
+    assert not v.start_tx()
+    v.manager.peers["p1"]["verified"]=True
+    assert [r["peer"] for r in v.routes()]==["p1"]
+    assert [r["peer"] for r in v.status()["blocked"]]==["p2"]
