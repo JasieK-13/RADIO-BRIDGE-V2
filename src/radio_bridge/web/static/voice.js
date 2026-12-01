@@ -25,11 +25,14 @@
    const routes=s.routes||[],blocked=s.blocked||[],key=JSON.stringify([routes,blocked]);
    if(key!==choiceKey){
      choiceKey=key;target.replaceChildren(new Option("Select voice station",""));
+     const all=new Option("All stations — pending","");all.disabled=true;target.add(all);
      for(const route of routes){const v=JSON.stringify([route.peer,route.to]);target.add(new Option(route.name,v));}
      for(const peer of blocked){const option=new Option(peer.name+" — "+peer.reason,"blocked:"+peer.peer);option.disabled=true;target.add(option);}
    }
    target.value=s.selected?JSON.stringify(s.selected):"";
-   relay.checked=!!s.relay;
+   relay.checked=!!s.relay;window.RadioChat?.syncRelay();
+   const speaker=root.querySelector("#voice-speaker"),selectedRoute=routes.find(r=>s.selected&&r.peer===s.selected[0]&&r.to===s.selected[1]);
+   if(speaker)speaker.textContent="Receiving from: "+(s.rx&&selectedRoute?selectedRoute.name:"—");
    tx.classList.toggle("active",s.tx);rx.classList.toggle("active",s.rx);
    tx.textContent=s.tx?"TX · Sending":"TX · Off";
    rx.textContent=s.rx?"RX · Receiving":"RX · Off";
@@ -50,7 +53,7 @@
  }
  function disconnected(){
    mute();clearPlayback();ready=false;receiving=false;choiceKey="";target.replaceChildren(new Option("Connect voice first",""));
-   ptt.disabled=true;target.disabled=true;relay.disabled=true;relay.checked=false;tx.classList.remove("active");rx.classList.remove("active");tx.textContent="TX · Off";rx.textContent="RX · Off";enable.disabled=false;enable.textContent="Enable voice";status.textContent="Voice disconnected";
+   ptt.disabled=true;target.disabled=true;relay.disabled=true;relay.checked=false;tx.classList.remove("active");rx.classList.remove("active");tx.textContent="TX · Off";rx.textContent="RX · Off";enable.disabled=false;enable.textContent="Enable voice";status.textContent="Voice disconnected";const speaker=root.querySelector("#voice-speaker");if(speaker)speaker.textContent="Receiving from: —";window.RadioChat?.syncRelay();
  }
  enable.addEventListener("click",async()=>{
    if(socket){const old=socket;socket=null;old.close();disconnected();return;}
@@ -60,7 +63,7 @@
      if(window.RadioAudioDevices)await window.RadioAudioDevices.applyOutput(ctx);
      await ctx.resume();
      const ws=new WebSocket("ws://"+location.host+"/api/v1/voice");socket=ws;ws.binaryType="arraybuffer";
-     ws.onopen=()=>{if(socket!==ws)return;ready=true;enable.disabled=false;enable.textContent="Disable voice";relay.disabled=false;status.textContent="Select a verified station";};
+     ws.onopen=()=>{if(socket!==ws)return;ready=true;enable.disabled=false;enable.textContent="Disable voice";relay.disabled=false;window.RadioChat?.syncRelay();status.textContent="Select a verified station";};
      ws.onmessage=e=>{if(socket!==ws)return;if(typeof e.data==="string"){try{const s=JSON.parse(e.data);if(s.type==="status")updateControls(s);}catch{}}else play(e.data);};
      ws.onclose=()=>{if(socket===ws){socket=null;disconnected();}};
      ws.onerror=()=>{status.textContent="Voice connection failed";ws.close();};

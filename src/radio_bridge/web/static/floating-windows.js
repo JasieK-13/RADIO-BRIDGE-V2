@@ -5,7 +5,7 @@
   const windows=new Map();
   let depth=1100;
   const lastTabs=new Map();
-  const standardSize=id=>({settings:{w:700,h:500},peers:{w:700,h:480},messages:{w:640,h:420}}[id]||{w:420,h:220});
+  const standardSize=id=>({settings:{w:700,h:500},peers:{w:700,h:480},messages:{w:780,h:480}}[id]||{w:420,h:220});
   const compact=id=>id==="peers"||id==="messages";
   function maxSize(id){const w=Math.max(1,window.innerWidth),h=Math.max(1,window.innerHeight-12);return {w:compact(id)?Math.min(w,Math.max(Math.min(250,w),Math.floor(w*.94))):w,h:compact(id)?Math.min(h,Math.max(Math.min(140,h),Math.floor(window.innerHeight*.80)),id==="peers"?540:480):h};}
   function syncButtons(){for(const b of document.querySelectorAll('[data-open]')){const active=windows.has(b.dataset.open);b.setAttribute('aria-expanded',String(active));b.classList.toggle('rb-window-open',active);}}

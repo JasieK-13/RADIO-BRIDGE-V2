@@ -56,7 +56,7 @@ function run(source){
  w.open("peers",section);box=host.children[0];
  check(box.offsetHeight===540,"oversized saved peer window capped");
  w.close("peers");w.open("messages",section);box=host.children[0];
- check(box.offsetWidth===640&&box.offsetHeight===420,"smaller messages default");
+ check(box.offsetWidth===780&&box.offsetHeight===480,"chat window default");
  w.close("messages");saved.messages={x:0,y:0,w:1100,h:790};w.open("messages",section);box=host.children[0];
  check(box.offsetHeight===480,"oversized saved message window capped");
  window.innerHeight=400;winEvents.resize();
