@@ -207,3 +207,11 @@ Hub restarted from source at the same commit (UPnP mapping recreated, Full Cone)
 - Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,261,738 bytes), SHA-256 `66b5f1cb222ef00d210c59b847986f3c91181971d2bbd9a45a8d81b7902cb2e9`
 - Linux one-file binary: `radio-bridge` (26,476,728 bytes), SHA-256 `1a71b71323247d055bd6a739d35f6388c83118d01c62d63f450dfe8e68716cfe`
 Run every station with `--udp-path`; Server / Peers shows `udp {state, rtt_ms, addr}` per peer. Probes only; the control link stays on TCP.
+
+**Rebuild 2026-12-01 (c611db0):** fresh Windows and Linux builds, no source change since the UDP hole-punch concept.
+- Windows exe: `radio-bridge-windows.exe` (26,255,079 bytes), SHA-256 `2aa3639a611f9fa232c420726703a8056522d82d259a8d21ffb0dbc149ca273f`
+- Linux AppImage: `radio-bridge-0.1.0-x86_64.AppImage` (27,232,760 bytes), SHA-256 `3508757c012bc90aff71dacfee2201b02c50ac403115f524c38083bcd439f27f`
+- Linux .deb: `radio-bridge_0.1.0_amd64.deb` (26,102,610 bytes), SHA-256 `57f46f9ab8a4242204cc1c39248eb4579180a828f2abcec2fe63831cc5b9ef4d`
+- Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,262,233 bytes), SHA-256 `bd16f8e644de34f4012fe0eb5874773bbedc137af710ffb71bfac8b617eee643`
+- Linux one-file binary: `radio-bridge` (26,477,224 bytes), SHA-256 `2fb7a67ee83e2a9d9639a79b4324dbb025b64d6bb1b54a53cab320c270cee4ec`
+Docker Desktop had to be started for the Linux container build. Page regenerated.
