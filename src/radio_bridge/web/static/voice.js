@@ -10,6 +10,7 @@
  function updateVolume(persist=false){const value=Math.max(0,Math.min(100,Math.round(Number(volume.value)||0)));volume.value=String(value);if(volumeReadout)volumeReadout.textContent=value+"%";if(gain)gain.gain.value=value/100;if(persist){try{localStorage.setItem(volumeKey,String(value));}catch{}}}
  try{const saved=localStorage.getItem(volumeKey);if(saved!==null&&saved.trim()!==""&&Number.isFinite(Number(saved)))volume.value=String(Math.max(0,Math.min(100,Number(saved))));}catch{}
  updateVolume();
+ window.RadioVoiceActive=()=>!!socket||held||active||enable.disabled;
  function send(obj){if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify(obj));}
  function mute(){
    held=false;active=false;epoch++;clearTimeout(timer);timer=null;
@@ -55,13 +56,14 @@
    enable.disabled=true;
    try{
      if(!ctx){ctx=new AudioContext({sampleRate:16000});if(ctx.sampleRate!==16000)throw Error("16 kHz audio unavailable");gain=ctx.createGain();updateVolume();gain.connect(ctx.destination);await ctx.audioWorklet.addModule("voice-worklet.js");}
+     if(window.RadioAudioDevices)await window.RadioAudioDevices.applyOutput(ctx);
      await ctx.resume();
      const ws=new WebSocket("ws://"+location.host+"/api/v1/voice");socket=ws;ws.binaryType="arraybuffer";
      ws.onopen=()=>{if(socket!==ws)return;ready=true;enable.disabled=false;enable.textContent="Disable voice";relay.disabled=false;status.textContent="Select a verified station";};
      ws.onmessage=e=>{if(socket!==ws)return;if(typeof e.data==="string"){try{const s=JSON.parse(e.data);if(s.type==="status")updateControls(s);}catch{}}else play(e.data);};
      ws.onclose=()=>{if(socket===ws){socket=null;disconnected();}};
      ws.onerror=()=>{status.textContent="Voice connection failed";ws.close();};
-   }catch(e){if(ctx){try{await ctx.close();}catch{}ctx=null;}enable.disabled=false;status.textContent=e.message||"Audio unavailable";}
+   }catch(e){if(ctx){try{await ctx.close();}catch{}ctx=null;gain=null;}enable.disabled=false;status.textContent=e.message||"Audio unavailable";}
  });
  target.addEventListener("change",()=>{mute();clearPlayback();let route=[];try{route=JSON.parse(target.value);}catch{}send({action:"select",peer:route[0]||null,to:route[1]??null});});
  relay.addEventListener("change",()=>send({action:"relay",enabled:relay.checked}));
@@ -71,7 +73,7 @@
    if(held||ptt.disabled||!ready||receiving)return;
    held=true;const token=++epoch;ptt.classList.add("voice-held");ptt.setAttribute("aria-pressed","true");target.disabled=true;
    try{
-     const mic=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+     const mic=await navigator.mediaDevices.getUserMedia(window.RadioAudioDevices?window.RadioAudioDevices.inputConstraints():{audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
      if(!held||token!==epoch){mic.getTracks().forEach(t=>t.stop());return;}
      stream=mic;
      source=ctx.createMediaStreamSource(stream);node=new AudioWorkletNode(ctx,"rb-ptt",{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});

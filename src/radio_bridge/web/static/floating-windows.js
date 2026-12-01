@@ -53,6 +53,7 @@
     activateTab(id,item,item.tab,false);
     if(focusedTab!==undefined)item.body.querySelector('[data-window-tab="'+focusedTab+'"]')?.focus({preventScroll:true});
     item.body.scrollTop=scroll;
+    document.dispatchEvent(new Event("rb-window-content"));
   }
   function open(id,section){
     if(windows.has(id)){const item=windows.get(id);raise(item.win);refresh(id,section);return;}
@@ -67,6 +68,7 @@
     bar.append(title,close);win.append(bar,body,grip);host.append(win);
     const item={win,title,body,html:body.innerHTML,pending:null,scrolls:new Map()};windows.set(id,item);
     activateTab(id,item,lastTabs.get(id),false);syncButtons();
+    document.dispatchEvent(new Event("rb-window-content"));
     body.addEventListener("click",e=>{const button=e.target.closest("[data-window-tab]");if(button){activateTab(id,item,button.dataset.windowTab);return;}});
     raise(win);const saved=window.RadioUISettings.windowRect(id);if(saved)fit(id,win,saved);else defaultPosition(id,win,(windows.size-1)*24);
     close.addEventListener("click",()=>closeWindow(id));

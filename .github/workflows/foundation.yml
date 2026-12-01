@@ -24,3 +24,5 @@ jobs:
       - run: node --check src/radio_bridge/web/static/voice-worklet.js
       - run: node tests/test_utility_windows.cjs
       - run: node tests/test_voice_volume.cjs
+      - run: node --check src/radio_bridge/web/static/audio-devices.js
+      - run: node tests/test_audio_devices.cjs

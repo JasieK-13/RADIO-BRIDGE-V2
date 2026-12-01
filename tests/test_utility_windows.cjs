@@ -21,9 +21,9 @@ function run(source){
  }
  const host=el("div");
  const button=el("button");button.dataset.open="settings";toolbar.push(button);
- const document={activeElement:null,getElementById:()=>host,createElement:el,querySelectorAll:()=>toolbar,querySelector:()=>button,addEventListener:(n,f)=>listeners[n]=f};
+ const document={activeElement:null,getElementById:()=>host,createElement:el,querySelectorAll:()=>toolbar,querySelector:()=>button,addEventListener:(n,f)=>listeners[n]=f,dispatchEvent:e=>listeners[e.type]?.(e)};
  const window={innerWidth:1200,innerHeight:800,addEventListener:(n,f)=>winEvents[n]=f,RadioUISettings:{windowRect:id=>saved[id]||null,setWindow:(id,r)=>saved[id]=r}};
- new Function("window","document",source)(window,document);
+ new Function("window","document","Event",source)(window,document,function(type){this.type=type;});
  const w=window.RadioWindows,section={title:"Settings",body:'<button data-window-tab="0"></button><button data-window-tab="1"></button><section data-window-page="0"></section><section data-window-page="1"></section>'};
  w.toggle("settings",section);
  check(host.children.length===1,"window opened");
