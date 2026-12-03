@@ -41,12 +41,12 @@ main{min-height:0;padding:12px}
 .data-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;min-width:0}
 .log-scroll{height:260px;overflow:auto}.event-head{position:sticky;top:0;z-index:1}
 .log-toolbar{display:flex;gap:8px;align-items:center;margin-bottom:7px}.log-toolbar label{margin:0}.log-toolbar select{font:inherit;color:#222;background:#fff;border:1px solid #888;padding:3px 6px}.log-toolbar .muted{margin-left:auto}
-.mini-list{height:108px;overflow:auto;border:1px solid #aaa;background:#fff;padding:6px}.mini-item{padding:4px 0;border-bottom:1px solid #ddd;overflow-wrap:anywhere}
+.mini-list{height:auto;max-height:none;overflow:visible;border:1px solid var(--edge,#aaa);background:var(--panel,#fff);color:var(--text,#222);padding:6px}.mini-item{padding:4px 0;border-bottom:1px solid var(--border-soft,#ddd);overflow-wrap:anywhere}.mini-item:last-child{border-bottom:0}
 .meter{display:flex;gap:2px;height:13px;margin:5px 0}.meter span{flex:1;background:#d5d5ce;border:1px solid #aaa}.meter span.lit{background:#398b38}
 .extras{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:14px;align-items:start}
 details{border:1px solid #aaa69d;background:#e5e2da;min-width:0}summary{cursor:pointer;font-weight:bold;padding:8px;font-size:12px}summary:focus-visible{outline:2px solid #315b89;outline-offset:1px}.detail-body{background:#f1efe9;border-top:1px solid #aaa69d;padding:9px}
 #activity,#extras{scroll-margin-top:12px}
-@media(max-width:900px){.workspace{grid-template-columns:minmax(210px,0.85fr) minmax(0,1.4fr)}.extras{grid-template-columns:repeat(2,minmax(0,1fr))}.data-grid{grid-template-columns:1fr}.mini-list{height:84px}}
+@media(max-width:900px){.workspace{grid-template-columns:minmax(210px,0.85fr) minmax(0,1.4fr)}.extras{grid-template-columns:repeat(2,minmax(0,1fr))}.data-grid{grid-template-columns:1fr}}
 @media(max-width:680px){.workspace{display:flex;flex-direction:column;gap:16px}.radio-column,.activity-column{width:100%}.data-grid{grid-template-columns:1fr 1fr}.indicators{gap:8px 12px}.extras{grid-template-columns:1fr 1fr}.log-scroll{height:230px}.toolbar-name{width:100%}.toolbar-spacer{display:none}.shell{margin:4px}.event-head,.event{grid-template-columns:64px 54px minmax(0,1fr)}}
 @media(max-width:360px){.data-grid,.extras{grid-template-columns:1fr}}
 

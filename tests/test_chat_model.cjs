@@ -6,7 +6,7 @@ function run(source){
  let n=0;const check=(ok,msg)=>{if(!ok)throw Error(msg);n++;};
  const state={station:{id:"LOCAL"},network:{peers:[{id:"p1",remote_id:"A",name:"Same",status:"connected"},{id:"p2",remote_id:"B",name:"Same",status:"offline"}],via:[{id:"C",name:"Relay target"}]},messages:[{from:"Same",from_id:"A",transport:"peer (test)",text:"A1",time:"2026-12-01T10:00:00Z"},{from:"Same",from_id:"B",transport:"peer (test)",text:"B1"},{from:"Old",transport:"peer (test)",text:"legacy"},{from:"TEST",text:"simulated"},{from:"C",from_id:"C",transport:"peer relay (test)",text:"relay"}],outbox:[{to:"p1",to_name:"Same",status:"Queued to peer link (test; no receipt)",text:"A2",time:"2026-12-01T10:01:00Z"},{to:"C",status:"Queued to peer link (test; no receipt)",text:"C2"},{to:"unknown",status:"Queued to peer link (test; no receipt)",text:"orphan"},{to:"A",status:"Local draft — not sent",text:"draft"}]};
  let g=model(state);
- check(!g.get("all").route&&g.get("all").records.length===0,"no invented broadcast route or history");
+ check(g.get("all").route&&g.get("all").route.broadcast===true&&!g.get("all").route.peer_id,"broadcast route is explicit, never a peer route");check(g.get("all").records.length===0,"no invented broadcast history");
  check(g.get("station:A").records.map(m=>m.text).join(",")==="A1,A2","incoming and outgoing direct conversation");
  check(g.get("station:B").records.length===1&&!g.get("station:B").route,"offline conversation preserved");
  check(g.get("station:A").route.peer_id==="p1"&&!g.get("station:A").route.to,"unchanged direct payload");
@@ -22,7 +22,7 @@ function run(source){
  check((html.match(/class="quick-line /g)||[]).length===12,"twelve recent messages");
  check(html.includes("&lt;test&gt;")&&!html.includes("<test>"),"escape message body");
  check(html.includes("second line")&&html.includes("outgoing")&&html.includes("incoming"),"full text and directions");
- check(html.includes("not a group chat"),"no misleading broadcast");
+ check(html.includes("each link encrypted"),"broadcast view states per-link encryption");
  check(window.RadioChat.quickHistory([],{name:"A"},"station:A",new Set()).includes("No messages"),"empty state");
  const tracker=window.RadioChat.notificationTracker(),snap=(messages)=>model({station:{id:"LOCAL"},network:state.network,messages,outbox:[]});
  const rx=(id,from_id,text,transport="peer (test)")=>({id,from_id,from:from_id,transport,text,time:"2026-12-01T10:00:00Z"});

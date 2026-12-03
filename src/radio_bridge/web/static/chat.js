@@ -1,4 +1,5 @@
-/* Presentation only. Existing provider is the only sender. No broadcast fan-out. */
+/* Presentation only. Existing provider is the only sender. "All stations"
+   fans out over each connected peer's own TLS link; there is no group key. */
 (function(){
  "use strict";
  const ALL="all",LOCAL="local",UNKNOWN="unknown",DEMO="demo:incoming";
@@ -17,6 +18,8 @@
      byPeer.set(p.id,key);
      if(p.status==="connected"){g.online=true;g.route={peer_id:p.id};}
    }
+   const allGroup=groups.get(ALL),direct=peers.filter(p=>p.status==="connected"&&p.remote_id);
+   if(direct.length){allGroup.online=true;allGroup.route={broadcast:true};allGroup.count=direct.length;}
    for(const v of net.via||[]){
      if(!v.id||v.id===s.station?.id)continue;
      const g=ensure(station(v.id),v.name||v.id);
@@ -334,7 +337,7 @@
  }
  function quickHistory(records,g,key,hidden,limit=12){
    const rows=records.filter(m=>m.dir!=="rx"||!hidden.has(previewKey(m))).slice(-limit);
-   const context=key===ALL?'<small class="quick-context">Recent private activity · not a group chat</small>':"";
+   const context=key===ALL?'<small class="quick-context">Broadcast view · one message per connected peer, each link encrypted</small>':"";
    return context+(rows.length?rows.map(m=>'<div class="quick-line '+(m.dir==="tx"?"outgoing":"incoming")+'"><small>'+esc(m.dir==="tx"?"You → "+(m.conversation||g.name):m.from||g.name)+' · '+esc(stamp(m))+'</small><span>'+esc(m.text)+'</span></div>').join(""):'<div class="quick-empty">No messages in this view.</div>');
  }
  function quickShell(root){
@@ -347,7 +350,7 @@
    field.disabled=!g.route;
    btn.disabled=!g.route||pending.has(key)||!val.trim();
    const count=form.querySelector(".chat-count");if(count)count.textContent=val.length+"/500";
-   const note=form.querySelector(".chat-note");if(note)note.textContent=key===ALL?"Broadcast pending":key===DEMO?"Simulation only — no IP or RF":key===LOCAL||key===UNKNOWN?"History only":!g.route?"Offline or route unavailable":pending.has(key)?"Queuing…":"No delivery receipt";
+   const note=form.querySelector(".chat-note");if(note)note.textContent=key===ALL?(g.count?"Broadcast to "+g.count+" · encrypted per link":"No connected stations"):key===DEMO?"Simulation only — no IP or RF":key===LOCAL||key===UNKNOWN?"History only":!g.route?"Offline or route unavailable":pending.has(key)?"Queuing…":"No delivery receipt";
  }
  function paint(force=false){
    syncRelay();if(!state)return;
@@ -360,7 +363,7 @@
      const list=root.querySelector(".chat-stations"),sidebarHtml=sidebar();
      if(list.dataset.html!==sidebarHtml){const pos=list.scrollTop;list.innerHTML=sidebarHtml;list.dataset.html=sidebarHtml;list.scrollTop=pos;}
      const g=get(selected),header=root.querySelector(".chat-header");
-     header.innerHTML='<strong>'+esc(g.name)+'</strong><small>'+esc(selected===ALL?"Network-wide routing pending":selected===DEMO?"Local notification test · no IP or RF":selected===LOCAL?"Simulation and local drafts":selected===UNKNOWN?"No reliable station identifier":g.route?(g.route.to?"Connected via existing relay":"Connected · Private IP"):"Offline / route unavailable")+'</small>';
+     header.innerHTML='<strong>'+esc(g.name)+'</strong><small>'+esc(selected===ALL?(g.count?"Broadcast to "+g.count+" connected station"+(g.count===1?"":"s")+" \u00b7 encrypted per link":"No connected stations to broadcast to"):selected===DEMO?"Local notification test · no IP or RF":selected===LOCAL?"Simulation and local drafts":selected===UNKNOWN?"No reliable station identifier":g.route?(g.route.to?"Connected via existing relay":"Connected · Private IP"):"Offline / route unavailable")+'</small>';
      const h=root.querySelector(".chat-history"),html=history(g),near=h.scrollHeight-h.scrollTop-h.clientHeight<50;
      if(h.dataset.key!==selected||h.dataset.html!==html){const old=h.scrollTop,changed=h.dataset.key!==selected;h.innerHTML=html;h.dataset.key=selected;h.dataset.html=html;h.scrollTop=fresh||changed||near?h.scrollHeight:old;}
      const form=root.querySelector("form");syncComposer(form,g,selected,fresh||force);
@@ -370,7 +373,7 @@
    if(q){
      const fresh=!q.querySelector("form");if(fresh)quickShell(q);
      const form=q.querySelector("form"),sel=form.elements.station;
-     const html=[get(ALL),...[...groups.values()].filter(g=>g.key!==ALL&&g.key!==LOCAL&&g.key!==UNKNOWN)].map(g=>'<option value="'+esc(g.key)+'">'+esc(g.key===ALL?"All stations — pending":g.name+(notifications.count(g.key)&&prefs.badge!=="off"?(prefs.badge==="dot"?" •":" ("+countLabel(notifications.count(g.key))+" unread)"):"")+(g.key===DEMO?"":g.route?"":" (offline)"))+'</option>').join("");
+     const html=[get(ALL),...[...groups.values()].filter(g=>g.key!==ALL&&g.key!==LOCAL&&g.key!==UNKNOWN)].map(g=>'<option value="'+esc(g.key)+'">'+esc(g.key===ALL?(g.count?"All stations ("+g.count+")":"All stations"):g.name+(notifications.count(g.key)&&prefs.badge!=="off"?(prefs.badge==="dot"?" •":" ("+countLabel(notifications.count(g.key))+" unread)"):"")+(g.key===DEMO?"":g.route?"":" (offline)"))+'</option>').join("");
      if(sel.dataset.html!==html&&document.activeElement!==sel){sel.innerHTML=html;sel.dataset.html=html;}
      sel.value=quick;
      const g=get(quick),records=quick===ALL?[...groups.values()].filter(g=>g.key!==LOCAL&&g.key!==UNKNOWN&&g.key!==ALL).flatMap(g=>g.records.map(m=>({...m,conversation:g.name}))).sort((a,b)=>String(a.time).localeCompare(String(b.time))):g.records;
@@ -393,7 +396,18 @@
    if(!g.route||!body||body.length>500||pending.has(key))return;
    const original=drafts.get(key)||"";
    pending.add(key);error="";paint();
-   try{await window.RadioProvider.dispatch("send_peer_message",{...g.route,body});if(drafts.get(key)===original)drafts.delete(key);}
+   try{
+     if(key===ALL&&g.route&&g.route.broadcast){
+       const targets=((state&&state.network&&state.network.peers)||[]).filter(p=>p.status==="connected"&&p.remote_id);
+       if(!targets.length)throw new Error("No connected stations to broadcast to.");
+       const results=await Promise.allSettled(targets.map(p=>window.RadioProvider.dispatch("send_peer_message",{peer_id:p.id,to:p.remote_id,body})));
+       const failed=results.filter(r=>r.status==="rejected");
+       if(failed.length)throw new Error("Broadcast reached "+(targets.length-failed.length)+" of "+targets.length+" stations.");
+     }else{
+       await window.RadioProvider.dispatch("send_peer_message",{...g.route,body});
+     }
+     if(drafts.get(key)===original)drafts.delete(key);
+   }
    catch(e){error=e.message||"Message could not be queued.";}
    finally{pending.delete(key);paint(true);}
  }
