@@ -35,34 +35,103 @@
    for(const g of groups.values())g.records.sort((a,b)=>String(a.time||"").localeCompare(String(b.time||"")));
    return groups;
  }
- const drafts=new Map(),seen=new Set(),unread=new Map(),pending=new Set();
+ // Read/unread is deliberately local to the current page session. No receipt or
+ // protocol changes; initial retained history never produces new-message alerts.
+ function notificationTracker(){
+   const seen=new Set(),unread=new Map();let initialized=false;
+   function update(groups,reading=null){
+     const present=new Set(),fresh=[];
+     for(const [key,g] of groups){
+       if(key===LOCAL)continue;
+       for(const m of g.records){
+         if(m.dir!=="rx")continue;
+         present.add(m.key);
+         if(initialized&&!seen.has(m.key)&&key!==reading){
+           unread.set(m.key,key);fresh.push({key,name:g.name,message:m});
+         }
+         seen.add(m.key);
+       }
+     }
+     for(const [id,key] of unread)if(!present.has(id)||key===reading)unread.delete(id);
+     if(seen.size>4000){seen.clear();for(const id of present)seen.add(id);}
+     initialized=true;return fresh;
+   }
+   function count(key){let n=0;for(const k of unread.values())if(k===key)n++;return n;}
+   function read(key){let changed=false;for(const [id,k] of unread)if(k===key){unread.delete(id);changed=true;}return changed;}
+   return {update,count,read,total:()=>unread.size};
+ }
+ const notifications=notificationTracker(),drafts=new Map(),pending=new Set(),toasts=new Map();
+ const countLabel=n=>n>99?"99+":String(n);
+ const envelope='<svg class="chat-envelope" aria-hidden="true" viewBox="0 0 20 16" fill="none"><rect x="1" y="1" width="18" height="14" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="m1.5 2 8.5 6.5L18.5 2" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+ function badgeMarkup(n){return n?'<span class="chat-notify-count" aria-hidden="true">'+countLabel(n)+'</span>':"";}
+ function toastMarkup(entries){
+   return entries.map(({key,name,message})=>'<div class="chat-toast"><div class="chat-toast-heading"><span>'+envelope+' New message</span><button type="button" class="chat-toast-dismiss" data-chat-toast-dismiss="'+esc(key)+'" aria-label="Dismiss notification">×</button></div><button type="button" class="chat-toast-open" data-chat-toast-open="'+esc(key)+'"><strong>'+esc(name)+'</strong><span>'+esc(message.text)+'</span><small>Open conversation</small></button></div>').join("");
+ }
+ function paintToasts(){
+   let host=document.getElementById("rb-message-toasts");
+   if(!host&&toasts.size){host=document.createElement("aside");host.id="rb-message-toasts";host.setAttribute("aria-label","Message notifications");host.setAttribute("aria-live","polite");document.body.append(host);}
+   if(host)host.innerHTML=toastMarkup([...toasts.values()].reverse());
+ }
+ function dropToast(key){const t=toasts.get(key);if(!t)return false;window.clearTimeout(t.timer);toasts.delete(key);return true;}
+ function showToasts(fresh){
+   let changed=false;
+   for(const key of toasts.keys())if(!notifications.count(key)){dropToast(key);changed=true;}
+   // Keep only the latest popup per conversation, at most three on screen.
+   const latest=new Map();for(const entry of fresh)latest.set(entry.key,entry);
+   for(const entry of latest.values()){
+     dropToast(entry.key);
+     while(toasts.size>=3)dropToast(toasts.keys().next().value);
+     const timer=window.setTimeout(()=>{if(dropToast(entry.key))paintToasts();},8000);
+     toasts.set(entry.key,{...entry,timer});changed=true;
+   }
+   if(changed)paintToasts();
+ }
+ function paintBadge(button,label,n,withIcon){
+   if(!button)return;
+   const value=label+":"+n;
+   if(button.dataset.chatBadge===value)return;
+   button.dataset.chatBadge=value;
+   button.innerHTML=(withIcon?envelope:"")+'<span>'+label+'</span>'+badgeMarkup(n);
+   button.classList.add("chat-notify-button");
+   button.setAttribute("aria-label",label+(n?" · "+n+" unread message"+(n===1?"":"s"):""));
+   button.title=n?n+" unread message"+(n===1?"":"s"):label;
+ }
  let previewHidden=new Set();
  const previewKey=r=>JSON.stringify([r.id,r.time,r.kind,r.from,r.radio,r.text,r.latitude,r.longitude]);
- let state=null,groups=new Map(),selected=ALL,quick=ALL,search="",initialized=false,error="";
+ let state=null,groups=new Map(),selected=ALL,quick=ALL,search="",error="";
  function syncRelay(){const original=document.getElementById("voice-relay"),proxy=document.getElementById("voice-relay-proxy");if(original&&proxy){proxy.checked=original.checked;proxy.disabled=original.disabled;}}
  const get=k=>groups.get(k)||{key:k,name:"Unavailable station",records:[],route:null,online:false};
+ function readingKey(){
+   if(document.hidden||document.hasFocus?.()===false)return null;
+   const root=document.getElementById("rb-chat-mount"),win=root?.closest(".rb-floating-window");
+   if(!win)return null;
+   // A covered floating chat or background tab is not an active conversation.
+   if([...document.querySelectorAll(".rb-floating-window")].some(other=>other!==win&&Number(other.style.zIndex)>Number(win.style.zIndex)))return null;
+   return selected;
+ }
+ function read(k){const changed=notifications.read(k);if(dropToast(k))paintToasts();return changed;}
+ function readActive(){const k=readingKey();if(k&&read(k))paint();}
  function update(s){
    state=s;groups=model(s);
-   const opened=!!document.getElementById("rb-chat-mount");
-   for(const [key,g] of groups){
-     for(const m of g.records){if(!seen.has(m.key)&&initialized&&m.dir==="rx"&&key!==LOCAL&&!(opened&&selected===key))unread.set(key,(unread.get(key)||0)+1);seen.add(m.key);}
-   }
-   // History is bounded by the backend. Keep seen state bounded as well.
-   if(seen.size>4000){seen.clear();for(const g of groups.values())for(const m of g.records)seen.add(m.key);}
-   initialized=true;
    if(!groups.has(selected))selected=ALL;
    if(!groups.has(quick))quick=ALL;
+   showToasts(notifications.update(groups,readingKey()));
    paint();
  }
- function unreadTotal(){return [...unread.values()].reduce((a,b)=>a+b,0);}
- function select(k){if(!groups.has(k))return;selected=k;unread.delete(k);error="";paint(true);}
+ function select(k){if(!groups.has(k))return;selected=k;read(k);error="";paint(true);}
+ function openConversation(k){
+   if(!groups.has(k))return;
+   select(k);
+   if(document.getElementById("rb-chat-mount"))window.RadioWindows.open("messages");
+   else document.querySelector('#nav [data-open="messages"]')?.click();
+ }
  function sidebar(){
    const values=[...groups.values()].filter(g=>g.key!==LOCAL&&g.key!==UNKNOWN&&g.key!==ALL)
       .sort((a,b)=>Number(b.online)-Number(a.online)||a.name.localeCompare(b.name));
    const special=[get(ALL),...values.filter(g=>g.name.toLowerCase().includes(search.toLowerCase())),get(LOCAL)];
    if(get(UNKNOWN).records.length)special.push(get(UNKNOWN));
-   return special.map(g=>{const last=g.records[g.records.length-1],n=unread.get(g.key)||0;
-     return '<button type="button" class="chat-station" data-chat-select="'+esc(g.key)+'" aria-pressed="'+(selected===g.key)+'"><span class="chat-station-top"><i class="led '+(g.online?"green":"")+'"></i><strong>'+esc(g.name)+'</strong>'+(n?'<b class="chat-unread">'+n+'</b>':'')+'</span><small>'+esc(g.key===ALL?"Network-wide — pending":last?last.text:g.online?"Connected":"No recent messages")+'</small></button>';}).join("");
+   return special.map(g=>{const last=g.records[g.records.length-1],n=notifications.count(g.key);
+     return '<button type="button" class="chat-station" data-chat-select="'+esc(g.key)+'" aria-pressed="'+(selected===g.key)+'"><span class="chat-station-top"><i class="led '+(g.online?"green":"")+'"></i><strong>'+esc(g.name)+'</strong>'+(n?'<b class="chat-unread" aria-label="'+n+' unread messages">'+countLabel(n)+'</b>':'')+'</span><small>'+esc(g.key===ALL?"Network-wide — pending":last?last.text:g.online?"Connected":"No recent messages")+'</small></button>';}).join("");
  }
  function history(g){
    if(g.key===ALL)return '<div class="chat-empty"><strong>Network-wide chat</strong><p>Not available in this networking version. Private conversations are available below.</p></div>';
@@ -109,7 +178,7 @@
    if(q){
      const fresh=!q.querySelector("form");if(fresh)quickShell(q);
      const form=q.querySelector("form"),sel=form.elements.station;
-     const html=[get(ALL),...[...groups.values()].filter(g=>g.key!==ALL&&g.key!==LOCAL&&g.key!==UNKNOWN)].map(g=>'<option value="'+esc(g.key)+'">'+esc(g.key===ALL?"All stations — pending":g.name+(g.route?"":" (offline)"))+'</option>').join("");
+     const html=[get(ALL),...[...groups.values()].filter(g=>g.key!==ALL&&g.key!==LOCAL&&g.key!==UNKNOWN)].map(g=>'<option value="'+esc(g.key)+'">'+esc(g.key===ALL?"All stations — pending":g.name+(notifications.count(g.key)?" ("+countLabel(notifications.count(g.key))+" unread)":"")+(g.route?"":" (offline)"))+'</option>').join("");
      if(sel.dataset.html!==html&&document.activeElement!==sel){sel.innerHTML=html;sel.dataset.html=html;}
      sel.value=quick;
      const g=get(quick),records=quick===ALL?[...groups.values()].filter(g=>g.key!==LOCAL&&g.key!==UNKNOWN&&g.key!==ALL).flatMap(g=>g.records.map(m=>({...m,conversation:g.name}))).sort((a,b)=>String(a.time).localeCompare(String(b.time))):g.records;
@@ -122,7 +191,9 @@
      syncComposer(form,g,quick,fresh||force);
      if(error)form.querySelector(".chat-note").textContent=error;
    }
-   const button=document.querySelector('#nav [data-open="messages"]');if(button)button.textContent="Messages"+(unreadTotal()?" ("+unreadTotal()+")":"");
+   const n=notifications.total();
+   paintBadge(document.querySelector('#nav [data-open="messages"]'),"Messages",n,true);
+   paintBadge(document.querySelector('.quick-chat-panel [data-open="messages"]'),"Open",n,false);
  }
  async function send(form){
    const key=form.dataset.chatForm==="quick"?quick:selected,g=get(key),body=String(form.elements.body.value).trim();
@@ -133,12 +204,19 @@
    catch(e){error=e.message||"Message could not be queued.";}
    finally{pending.delete(key);paint(true);}
  }
- document.addEventListener("click",e=>{const b=e.target.closest?.("[data-chat-select]");if(b)select(b.dataset.chatSelect);});
+ document.addEventListener("click",e=>{
+   const dismiss=e.target.closest?.("[data-chat-toast-dismiss]");if(dismiss){if(dropToast(dismiss.dataset.chatToastDismiss))paintToasts();return;}
+   const open=e.target.closest?.("[data-chat-toast-open]");if(open){openConversation(open.dataset.chatToastOpen);return;}
+   const b=e.target.closest?.("[data-chat-select]");if(b)select(b.dataset.chatSelect);
+ });
  document.addEventListener("input",e=>{if(e.target.id==="chat-search"){search=e.target.value;paint();return;}
    const f=e.target.closest?.("[data-chat-form]");if(f&&e.target.name==="body"){drafts.set(f.dataset.chatForm==="quick"?quick:selected,e.target.value);paint();}});
  document.addEventListener("change",e=>{if(e.target.id==="voice-relay-proxy"){const original=document.getElementById("voice-relay");if(original&&!original.disabled&&original.checked!==e.target.checked)original.click();syncRelay();return;}if(e.target.closest?.('[data-chat-form="quick"]')&&e.target.name==="station"){quick=e.target.value;error="";paint(true);}});
  document.addEventListener("submit",e=>{if(e.target.matches?.("[data-chat-form]")){e.preventDefault();send(e.target);}});
  document.addEventListener("keydown",e=>{if(e.target.matches?.('[data-chat-form] textarea')&&e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();e.target.form.requestSubmit();}});
- document.addEventListener("rb-window-content",()=>{if(document.getElementById("rb-chat-mount"))unread.delete(selected);paint();});
- window.RadioChat={model,quickHistory,update,paint,select,syncRelay,setPreviewHidden(value){previewHidden=value;}};
+ document.addEventListener("rb-window-content",()=>{const k=readingKey();if(k)read(k);paint();});
+ document.addEventListener("visibilitychange",readActive);
+ document.addEventListener("focusin",readActive);
+ window.addEventListener?.("focus",readActive);
+ window.RadioChat={model,quickHistory,notificationTracker,toastMarkup,badgeMarkup,update,paint,select,syncRelay,setPreviewHidden(value){previewHidden=value;}};
 })();

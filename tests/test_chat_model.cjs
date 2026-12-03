@@ -24,6 +24,30 @@ function run(source){
  check(html.includes("second line")&&html.includes("outgoing")&&html.includes("incoming"),"full text and directions");
  check(html.includes("not a group chat"),"no misleading broadcast");
  check(window.RadioChat.quickHistory([],{name:"A"},"station:A",new Set()).includes("No messages"),"empty state");
+ const tracker=window.RadioChat.notificationTracker(),snap=(messages)=>model({station:{id:"LOCAL"},network:state.network,messages,outbox:[]});
+ const rx=(id,from_id,text,transport="peer (test)")=>({id,from_id,from:from_id,transport,text,time:"2026-12-01T10:00:00Z"});
+ const first=rx(1,"A","Old history"),second=rx(2,"A","New <message>"),third=rx(3,"B","Another","peer relay (test)");
+ check(tracker.update(snap([first])).length===0&&tracker.total()===0,"no alert for initial history");
+ let fresh=tracker.update(snap([first,second,third]));
+ check(fresh.length===2&&tracker.total()===2,"one alert per new direct or relay message");
+ check(tracker.count("station:A")===1&&tracker.count("station:B")===1,"per-station counts");
+ check(tracker.update(snap([first,second,third])).length===0&&tracker.total()===2,"poll duplicates ignored");
+ check(tracker.read("station:A")&&tracker.total()===1&&!tracker.read("station:A"),"explicit open marks only that conversation read");
+ const fourth=rx(4,"A","Already reading");
+ check(tracker.update(snap([first,second,third,fourth]),"station:A").length===0&&tracker.count("station:A")===0,"active conversation suppresses alert");
+ const fifth=rx(5,"A","Background"),local={id:6,text:"simulated",from:"TEST"};
+ check(tracker.update(snap([first,second,third,fourth,fifth,local])).length===1&&tracker.total()===2,"background conversation counts; simulation excluded");
+ check(tracker.update(snap([first,second,third,fourth,fifth,local]),"station:B").length===0&&tracker.total()===1,"reading clears existing unread without another alert");
+ check(tracker.update(snap([fourth])).length===0&&tracker.total()===0,"expired history cannot leave orphan unread badge");
+ check(tracker.update(snap([fourth,fifth])).length===0,"previously seen record restored without duplicate alert");
+ const outgoing=model({station:{id:"LOCAL"},network:state.network,messages:[fourth],outbox:[{id:99,to:"p1",status:"Queued to peer link",text:"Outgoing"}]});
+ check(tracker.update(outgoing).length===0,"outgoing never notifies");
+ const unassigned={id:100,from:"Unknown",transport:"peer (test)",text:"Legacy"};
+ check(tracker.update(snap([unassigned])).length===1&&tracker.count("unknown")===1,"unassigned live history remains accessible");
+ const toast=window.RadioChat.toastMarkup([{key:'station:A" onclick="bad',name:"<Sender>",message:{text:"<img src=x onerror=bad>"}}]);
+ check(toast.includes("&lt;Sender&gt;")&&toast.includes("&lt;img")&&!toast.includes("<img")&&toast.includes("&quot;"),"toast escapes sender, body, route");
+ check(toast.includes("data-chat-toast-open")&&toast.includes("data-chat-toast-dismiss"),"open and dismiss controls");
+ check(window.RadioChat.badgeMarkup(0)===""&&window.RadioChat.badgeMarkup(1).includes(">1<")&&window.RadioChat.badgeMarkup(101).includes("99+"),"zero hidden and bounded badge");
  return n;
 }
 if(typeof module!=="undefined"){module.exports=run;if(require.main===module){const fs=require("node:fs"),path=require("node:path");console.log(run(fs.readFileSync(path.join(__dirname,"../src/radio_bridge/web/static/chat.js"),"utf8"))+" chat model assertions passed");}}

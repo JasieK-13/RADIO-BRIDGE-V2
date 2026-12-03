@@ -70,3 +70,21 @@
 .event-table .event.gps-event .pill{color:#08675e;font-weight:bold}
 :root[data-theme="dark"] .event-table .event.gps-event{background:#203e3d;box-shadow:inset 3px 0 #55c7b5}
 :root[data-theme="dark"] .event-table .event.gps-event .pill{color:#8be5d3}
+
+/* Message notifications — local presentation, outside the map/window layout. */
+.chat-notify-button{display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+.chat-envelope{width:16px;height:13px;flex:none;vertical-align:middle}
+.chat-notify-count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;border-radius:10px;padding:0 4px;background:#b52d36;color:#fff;font-size:10px;font-weight:bold;line-height:1;box-sizing:border-box}
+.chat-unread{background:#b52d36;color:#fff;flex:none}
+#rb-message-toasts{position:fixed;top:70px;right:12px;z-index:1200;width:min(310px,calc(100vw - 24px));display:flex;flex-direction:column;gap:7px;pointer-events:none}
+.chat-toast{pointer-events:auto;background:var(--panel);border:1px solid var(--edge);color:var(--text);box-shadow:3px 4px 12px #0005;min-width:0}
+.chat-toast-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 7px;background:#315b89;color:white;font-weight:bold;font-size:12px}
+.chat-toast-heading>span{display:flex;align-items:center;gap:6px}
+.chat-toast-heading .chat-toast-dismiss{padding:0 6px;min-height:20px;line-height:1.2;font-size:16px}
+.chat-toast .chat-toast-open,:root[data-theme="dark"] .chat-toast .chat-toast-open{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;width:100%;min-width:0;padding:9px 11px;background:var(--panel);color:var(--text);box-shadow:none;border:0}
+.chat-toast-open strong,.chat-toast-open>span{max-width:100%;overflow:hidden;overflow-wrap:anywhere}
+.chat-toast-open strong{white-space:nowrap;text-overflow:ellipsis}
+.chat-toast-open>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;white-space:pre-wrap}
+.chat-toast-open small{color:var(--muted);font-size:11px}
+.chat-toast-open:focus-visible,.chat-toast-dismiss:focus-visible{outline:2px solid #4c9ae5;outline-offset:-2px}
+@media(max-width:720px){#rb-message-toasts{top:64px;right:7px;width:min(290px,calc(100vw - 14px))}.chat-notify-button{gap:3px}.chat-notify-button .chat-envelope{width:13px}}
