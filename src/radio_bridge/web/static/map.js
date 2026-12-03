@@ -19,67 +19,106 @@
   const fmt=(n,d)=>n==null||!Number.isFinite(n)?"—":Number(n).toFixed(d);
   const fmtAccuracy=m=>m==null||!Number.isFinite(m)?"unknown accuracy":(m>=1000?"±"+(m/1000).toFixed(1)+" km":"±"+Math.round(m)+" m");
   const stationById=(state,id)=>(state.stations||[]).find(s=>s.id===id);
-  const activity=new Map();
-  const PULSE_MS=900,MAX_PULSES=8,pulses=[];
-  let pulseFrame=null,pulseLayer=null;
+  const activity=new Map(),linkViews=new Map(),geometryCache=new WeakMap();
+  const PULSE_MS=900,FLASH_MS=3200,MAX_PULSES=16,PER_DIRECTION=2,MIN_SPACING=180,pulses=[];
+  let pulseFrame=null;
+  const clock=()=>window.performance?.now?.()??Date.now();
+  const routeKey=(from,to)=>JSON.stringify([from,to]);
   function pulseProgress(elapsed){return Math.max(0,Math.min(1,elapsed/PULSE_MS));}
   function directedLink(state,from,to){
     if(!state||!from||!to||from===to)return null;
     const link=(state.links||[]).find(l=>((l.from===from&&l.to===to)||(l.from===to&&l.to===from))&&Array.isArray(l.path)&&l.path.length>1);
-    if(!link)return null;
-    return {link,reverse:link.from!==from};
+    return link?{link,reverse:link.from!==from}:null;
   }
-  // Distance-proportional motion along the drawn polyline, not a network route.
-  function pointAlong(points,fraction){
-    if(!points.length)return null;
-    const lengths=[];let total=0;
-    for(let i=1;i<points.length;i++){const len=Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]);lengths.push(len);total+=len;}
-    if(!total)return points[0];
-    let left=Math.max(0,Math.min(1,fraction))*total;
-    for(let i=0;i<lengths.length;i++){const len=lengths[i];if(left<=len&&len>0){const k=left/len;return [points[i][0]+(points[i+1][0]-points[i][0])*k,points[i][1]+(points[i+1][1]-points[i][1])*k];}left-=len;}
-    return points[points.length-1];
+  // Precompute cumulative lengths; use fractional SVG coordinates rather than
+  // Leaflet's rounded marker positions on every frame.
+  function buildGeometry(points){
+    const lengths=[0];let total=0;
+    for(let i=1;i<points.length;i++){total+=Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]);lengths.push(total);}
+    return {points,lengths,total};
   }
-  function removePulse(p){if(p.dot&&pulseLayer)pulseLayer.removeLayer(p.dot);p.dot=null;p.svg?.remove();p.svg=null;}
+  function sampleGeometry(g,fraction){
+    if(!g.points.length)return null;
+    if(!g.total)return g.points[0];
+    const distance=Math.max(0,Math.min(1,fraction))*g.total;
+    let lo=1,hi=g.points.length-1;while(lo<hi){const mid=(lo+hi)>>1;if(g.lengths[mid]<distance)lo=mid+1;else hi=mid;}
+    const a=g.points[lo-1],b=g.points[lo],len=g.lengths[lo]-g.lengths[lo-1],t=len?(distance-g.lengths[lo-1])/len:0;
+    return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+  }
+  function pointAlong(points,fraction){return sampleGeometry(buildGeometry(points),fraction);}
+  function lanePoint(sample,fraction,reverse,offset=3){
+    const p=sample(fraction);if(!p)return null;
+    const a=sample(Math.max(0,fraction-.015)),b=sample(Math.min(1,fraction+.015));
+    const dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);
+    if(!len)return p;
+    // Opposite directions use opposite sides of the same displayed link.
+    // Taper the offset at the endpoints to meet the station markers.
+    const side=(reverse?-1:1)*offset*Math.min(1,fraction*20,(1-fraction)*20);
+    return [p[0]-dy/len*side,p[1]+dx/len*side];
+  }
+  function pulseOpacity(age){return Math.max(0,Math.min(1,age/65,(PULSE_MS-age)/100));}
+  function canAdmit(list,from,to,now){
+    const active=list.filter(p=>now-p.start<PULSE_MS);
+    const same=active.filter(p=>p.from===from&&p.to===to);
+    return active.length<MAX_PULSES&&same.length<PER_DIRECTION&&!same.some(p=>now-p.start<MIN_SPACING);
+  }
+  function removePulse(p){p.svg?.remove();p.svg=null;}
   function clearMessagePulses(){
     if(pulseFrame!==null)window.cancelAnimationFrame?.(pulseFrame);
     pulseFrame=null;for(const p of pulses)removePulse(p);pulses.length=0;
   }
+  function prunePulses(now){
+    for(let i=pulses.length-1;i>=0;i--)if(now-pulses[i].start>=PULSE_MS){removePulse(pulses[i]);pulses.splice(i,1);}
+  }
+  function makeCircle(parent){
+    const el=document.createElementNS("http://www.w3.org/2000/svg","circle");
+    el.setAttribute("class","rb-message-travel");el.setAttribute("r","3.8");el.setAttribute("aria-hidden","true");parent.appendChild(el);return el;
+  }
+  function projectedGeometry(link){
+    const zoom=map.getZoom(),origin=map.getPixelOrigin(),key=zoom+"|"+origin.x+"|"+origin.y;
+    const cached=geometryCache.get(link);if(cached?.key===key)return cached.geometry;
+    const points=link.path.map(x=>{const q=map.project(x,zoom);return [q.x-origin.x,q.y-origin.y];});
+    const geometry=buildGeometry(points);geometryCache.set(link,{key,geometry});return geometry;
+  }
   function paintMessagePulses(){
-    pulseFrame=null;const now=Date.now();
-    for(let i=pulses.length-1;i>=0;i--){
-      const p=pulses[i],age=now-p.start;
-      if(age>=PULSE_MS){removePulse(p);pulses.splice(i,1);continue;}
+    pulseFrame=null;const now=clock();prunePulses(now);
+    for(const p of pulses){
       const route=directedLink(lastState,p.from,p.to);
       if(!LAYERS.links||!LAYERS.stations||!route){removePulse(p);continue;}
-      const fraction=route.reverse?1-pulseProgress(age):pulseProgress(age);
-      if(map&&pulseLayer&&container?.isConnected){
-        p.svg?.remove();p.svg=null;
-        const pts=route.link.path.map(x=>{const q=map.latLngToLayerPoint(x);return [q.x,q.y];});
-        const xy=pointAlong(pts,fraction);if(!xy)continue;
-        const latlng=map.layerPointToLatLng(L.point(xy[0],xy[1]));
-        if(!p.dot){p.dot=L.circleMarker(latlng,{radius:4,className:"rb-message-travel",interactive:false,stroke:true,weight:2,color:"#fff",fillOpacity:1}).addTo(pulseLayer);}
-        else p.dot.setLatLng(latlng);
-        p.dot.bringToFront();
+      const age=now-p.start,fraction=route.reverse?1-pulseProgress(age):pulseProgress(age);
+      let parent=null,sample=null;
+      if(map&&container?.isConnected){
+        const line=linkViews.get(routeKey(route.link.from,route.link.to)),el=line?.getElement?.();
+        parent=el?.parentNode;
+        if(parent){const geometry=projectedGeometry(route.link);sample=t=>sampleGeometry(geometry,t);}
       }else if(fallbackEl?.isConnected){
-        if(p.dot&&pulseLayer)pulseLayer.removeLayer(p.dot);p.dot=null;
         const path=[...fallbackEl.querySelectorAll("[data-rb-link-from]")].find(el=>el.dataset.rbLinkFrom===route.link.from&&el.dataset.rbLinkTo===route.link.to);
-        if(!path||!path.getTotalLength){p.svg?.remove();p.svg=null;continue;}
-        const xy=path.getPointAtLength(path.getTotalLength()*fraction),svg=path.ownerSVGElement;
-        if(!p.svg||p.svg.parentNode!==svg){p.svg?.remove();p.svg=document.createElementNS("http://www.w3.org/2000/svg","circle");p.svg.setAttribute("class","rb-message-travel");p.svg.setAttribute("r","4");p.svg.setAttribute("aria-hidden","true");svg.appendChild(p.svg);}
-        p.svg.setAttribute("cx",xy.x);p.svg.setAttribute("cy",xy.y);
-      }else removePulse(p);
+        if(path?.getTotalLength){
+          parent=path.ownerSVGElement;
+          if(p.cachedPath!==path){p.cachedPath=path;p.cachedLength=path.getTotalLength();}
+          sample=t=>{const q=path.getPointAtLength(p.cachedLength*t);return [q.x,q.y];};
+        }
+      }
+      if(!parent||!sample){removePulse(p);continue;}
+      const xy=lanePoint(sample,fraction,route.reverse);if(!xy||!xy.every(Number.isFinite)){removePulse(p);continue;}
+      if(!p.svg||p.svg.parentNode!==parent){removePulse(p);p.svg=makeCircle(parent);}
+      p.svg.setAttribute("cx",xy[0].toFixed(3));p.svg.setAttribute("cy",xy[1].toFixed(3));p.svg.setAttribute("opacity",String(pulseOpacity(age)));
     }
     if(pulses.length)pulseFrame=window.requestAnimationFrame(paintMessagePulses);
   }
   function animateMessageLink(from,to){
-    if(!from||!to||from===to||!LAYERS.links||!LAYERS.stations||!window.requestAnimationFrame||window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches)return;
-    while(pulses.length>=MAX_PULSES)removePulse(pulses.shift());
-    pulses.push({from,to,start:Date.now(),dot:null,svg:null});
+    if(!from||!to||from===to||!LAYERS.links||!LAYERS.stations||document.hidden||!window.requestAnimationFrame||window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches)return false;
+    const now=clock();prunePulses(now);
+    // Coalesce busy directions rather than replaying a backlog or evicting
+    // an animation already travelling in the opposite direction.
+    if(!canAdmit(pulses,from,to,now))return false;
+    pulses.push({from,to,start:now,svg:null});
     if(pulseFrame===null)pulseFrame=window.requestAnimationFrame(paintMessagePulses);
+    return true;
   }
-  function flashPhase(elapsed){return elapsed>=0&&elapsed<2400&&Math.floor(elapsed/400)%2===0;}
+  function flashPhase(elapsed){return elapsed>=0&&elapsed<FLASH_MS&&Math.floor(elapsed/400)%2===0;}
   function syncMessageFlashes(){
-    const now=Date.now();
+    const now=clock();
     for(const el of document.querySelectorAll("[data-rb-message-station]")){
       const t=activity.get(el.dataset.rbMessageStation);
       el.classList.toggle("rb-message-flashing",!!t&&flashPhase(now-t.start));
@@ -90,17 +129,22 @@
     activity.clear();syncMessageFlashes();
   }
   function flashMessageStation(id){
-    if(typeof id!=="string"||!id)return;
-    const old=activity.get(id);if(old)window.clearTimeout(old.timer);
-    const t={start:Date.now(),timer:null};activity.set(id,t);
+    if(typeof id!=="string"||!id||document.hidden)return false;
+    const now=clock(),old=activity.get(id);
+    // Messages arriving during an active four-flash burst share that burst.
+    // Do not reset its phase or keep the marker illuminated indefinitely.
+    if(old&&now-old.start<FLASH_MS)return false;
+    if(old)window.clearTimeout(old.timer);
+    const t={start:now,timer:null};activity.set(id,t);
     function tick(){
       if(activity.get(id)!==t)return;
-      const elapsed=Date.now()-t.start;
-      if(elapsed>=2400){activity.delete(id);syncMessageFlashes();return;}
+      const elapsed=clock()-t.start;
+      if(elapsed>=FLASH_MS){activity.delete(id);syncMessageFlashes();return;}
       syncMessageFlashes();t.timer=window.setTimeout(tick,Math.max(1,400-elapsed%400));
     }
-    tick();
+    tick();return true;
   }
+  document.addEventListener("visibilitychange",()=>{if(document.hidden){clearMessagePulses();clearMessageFlashes();}});
   function distanceM(lat1,lon1,lat2,lon2){
     const r=6371000,dLat=(lat2-lat1)*Math.PI/180,dLon=(lon2-lon1)*Math.PI/180;
     const x=dLon*Math.cos((lat1+lat2)*Math.PI/360),y=dLat;
@@ -238,14 +282,13 @@
     linkLayer=L.layerGroup().addTo(map);
     ringLayer=L.layerGroup().addTo(map);
     gpsLayer=L.layerGroup().addTo(map);
-    pulseLayer=L.layerGroup().addTo(map);
     requestAnimationFrame(()=>{if(map)map.invalidateSize();});
   }
 
   function updateLayers(state){
     if(!map)return;
     for(const rule of appearance.labelStyle().split(";")){const [name,value]=rule.split(":");container.style.setProperty(name,value);}
-    stationLayer.clearLayers();linkLayer.clearLayers();ringLayer.clearLayers();gpsLayer.clearLayers();
+    stationLayer.clearLayers();linkLayer.clearLayers();ringLayer.clearLayers();gpsLayer.clearLayers();linkViews.clear();
     const stations=(state.stations||[]).filter(s=>typeof s.latitude==="number"&&typeof s.longitude==="number");
     const links=state.links||[],positions=state.positions||[];
     if(LAYERS.stations)stations.forEach(s=>{
@@ -270,7 +313,7 @@
     });
     if(LAYERS.links)links.forEach(l=>{
       if(!Array.isArray(l.path)||l.path.length<2)return;
-      linkLayer.addLayer(L.polyline(l.path,appearance.path("links")));
+      const line=L.polyline(l.path,appearance.path("links"));linkLayer.addLayer(line);linkViews.set(routeKey(l.from,l.to),line);
     });
     if(LAYERS.rx||LAYERS.tx)stations.forEach(s=>{
       if(LAYERS.rx)ringLayer.addLayer(L.circle([s.latitude,s.longitude],{radius:30000,...appearance.path("rx")}));
@@ -486,5 +529,5 @@
     }
   });
 
-  window.RadioMapPreview={render,setLayer,positionForm:formHtml,flashMessageStation,clearMessageFlashes,flashPhase,animateMessageLink,clearMessagePulses,pulseProgress,directedLink,pointAlong,refreshAppearance(){if(lastState)scheduleAttach();}};
+  window.RadioMapPreview={render,setLayer,positionForm:formHtml,flashMessageStation,clearMessageFlashes,flashPhase,animateMessageLink,clearMessagePulses,pulseProgress,directedLink,pointAlong,lanePoint,canAdmit,pulseOpacity,refreshAppearance(){if(lastState)scheduleAttach();}};
 })();

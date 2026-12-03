@@ -135,6 +135,52 @@ function run(source){
  tt.update(snapshot([txRecord],[first]),null,x=>received.push(x),x=>sent.push(x));
  check(sent.length===1&&sent[0].message.id===123&&received.length===1&&tt.total()===1,"new queued outgoing and incoming deduped; drafts excluded, outgoing not unread");
  check(api.normalizePrefs({mapPulse:false}).mapPulse===false&&api.normalizePrefs({}).mapPulse===true,"independent pulse toggle");
+ const manyRx=Array.from({length:100},(_,i)=>rx(1000+i,"A","Burst "+i)),manyTx=Array.from({length:100},(_,i)=>({...txRecord,id:2000+i,text:"Burst "+i}));
+ const burst=api.notificationTracker(),events=[];burst.update(snapshot([]));
+ burst.update(snapshot(manyTx,manyRx),null,e=>events.push(e.message.dir),e=>events.push(e.message.dir));
+ burst.update(snapshot(manyTx,manyRx),null,e=>events.push(e.message.dir),e=>events.push(e.message.dir));
+ check(events.filter(d=>d==="rx").length===100&&events.filter(d=>d==="tx").length===100&&burst.total()===100,"200 interleaved records deduped without losing unread");
+ check(api.settingsHtml().includes("Flash sender marker four times"),"four flashes shown in preferences");
  return n;
 }
-if(typeof module!=="undefined"){module.exports=run;if(require.main===module){const fs=require("node:fs"),path=require("node:path");console.log(run(fs.readFileSync(path.join(__dirname,"../src/radio_bridge/web/static/chat.js"),"utf8"))+" chat model assertions passed");}}
+/* Deterministic map animation regression, run by existing CI entry point. */
+function runMap(source){
+ let n=0;const check=(ok,msg)=>{if(!ok)throw Error(msg);n++;};
+ let now=0,nextId=0;const frames=new Map(),timers=new Map(),markers=["A","B"].map(id=>({dataset:{rbMessageStation:id},lit:false,classList:{toggle(k,v){markers.find(m=>m.dataset.rbMessageStation===id).lit=v;}}}));
+ const listeners={};
+ const window={performance:{now:()=>now},requestAnimationFrame(fn){const id=++nextId;frames.set(id,fn);return id;},cancelAnimationFrame(id){frames.delete(id);},setTimeout(fn,ms){const id=++nextId;timers.set(id,{fn,at:now+ms});return id;},clearTimeout(id){timers.delete(id);}};
+ const document={hidden:false,querySelectorAll(){return markers;},addEventListener(k,fn){listeners[k]=fn;}};
+ new Function("window","document",source)(window,document);const a=window.RadioMapPreview;
+ function advance(t){while(timers.size){const [id,item]=[...timers].sort((a,b)=>a[1].at-b[1].at)[0];if(item.at>t)break;timers.delete(id);now=item.at;item.fn();}now=t;}
+ function frame(t){advance(t);const pending=[...frames.values()];frames.clear();for(const fn of pending)fn(t);}
+ check([0,400,800,1200,1600,2000,2400,2800,3200].map(a.flashPhase).join(",")==="true,false,true,false,true,false,true,false,false","exact four flashes");
+ check(a.flashMessageStation("A")&&markers[0].lit&&!markers[1].lit,"first station starts independently");
+ advance(200);for(let i=0;i<100;i++)check(!a.flashMessageStation("A"),"burst does not restart flash");
+ check(a.flashMessageStation("B")&&timers.size===2,"opposite sender independent");
+ advance(400);check(!markers[0].lit&&markers[1].lit,"independent flash phases");
+ advance(3200);check(!markers[0].lit&&timers.size===1,"first flash expires even after burst");
+ advance(3400);check(!markers[1].lit&&timers.size===0,"second flash expires and timer cleaned");
+ check(a.flashMessageStation("A"),"next burst can start");a.clearMessageFlashes();check(timers.size===0&&!markers[0].lit,"clear cleans flash state");
+ check(a.pulseProgress(450)===.5&&a.pulseProgress(900)===1,"fixed travel duration");
+ check(JSON.stringify(a.pointAlong([[0,0],[10,0],[10,30]],.5))==="[10,10]","distance interpolation");
+ check(a.pointAlong([[0,0],[100,0]],.5)[0]===50&&a.pointAlong([[0,0],[1000,0]],.5)[0]===500,"distance scaled speed");
+ const sample=t=>[100*t,0],f=a.lanePoint(sample,.5,false),r=a.lanePoint(sample,.5,true);
+ check(f[0]===r[0]&&f[1]===3&&r[1]===-3,"opposite direction markers pass in separate lanes");
+ check(a.lanePoint(sample,0,false)[1]===0&&a.lanePoint(sample,1,true)[1]===0,"lane meets endpoints");
+ check(a.pulseOpacity(0)===0&&a.pulseOpacity(450)===1&&a.pulseOpacity(900)===0,"smooth fade envelope");
+ const route={links:[{from:"A",to:"B",path:[[0,0],[1,1]]}]};check(!a.directedLink(route,"A","B").reverse&&a.directedLink(route,"B","A").reverse,"direction on shared link");
+ check(a.animateMessageLink("A","B"),"first pulse accepted");let accepted=0;
+ for(let i=0;i<200;i++)if(a.animateMessageLink("A","B"))accepted++;
+ check(accepted===0&&frames.size===1,"200 immediate sends coalesced and one frame loop");
+ check(a.animateMessageLink("B","A")&&frames.size===1,"opposite direction accepted concurrently");
+ frame(3600);check(a.animateMessageLink("A","B")&&!a.animateMessageLink("A","B"),"spaced second pulse, per-direction bounded");
+ check(a.animateMessageLink("B","A"),"reverse second pulse");
+ for(let i=0;i<100;i++)a.animateMessageLink("S"+i,"R"+i);
+ check(!a.animateMessageLink("new","target")&&frames.size===1,"global cap and single frame loop under flood");
+ frame(4500);check(frames.size===0,"all pulses expire without delayed backlog");
+ check(a.animateMessageLink("A","B"),"fresh pulse after expiry");a.clearMessagePulses();check(frames.size===0,"cancel clears frame");
+ check(a.animateMessageLink("A","B"),"resume after clear");document.hidden=true;listeners.visibilitychange();
+ check(frames.size===0&&!a.animateMessageLink("B","A"),"background clears and skips animation");
+ return n;
+}
+if(typeof module!=="undefined"){module.exports=run;module.exports.runMap=runMap;if(require.main===module){const fs=require("node:fs"),path=require("node:path"),read=name=>fs.readFileSync(path.join(__dirname,"../src/radio_bridge/web/static/"+name),"utf8");console.log(run(read("chat.js"))+" chat model assertions passed");console.log(runMap(read("map.js"))+" map activity assertions passed");}}

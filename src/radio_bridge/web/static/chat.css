@@ -145,5 +145,5 @@
 .chat-map-link{margin:6px 0}
 .chat-map-link label{overflow-wrap:anywhere}
 
-/* A small, noninteractive moving dot, independent of network transport. */
-.rb-message-travel{fill:var(--rb-map-flash-color,#f4ad23)!important;stroke:#fff!important;stroke-width:2;pointer-events:none;filter:drop-shadow(0 0 3px var(--rb-map-flash-color,#f4ad23))}
+/* Subpixel SVG marker, with separate directional lanes; no transition lag. */
+.rb-message-travel{fill:var(--rb-map-flash-color,#f4ad23)!important;stroke:#fff!important;stroke-width:1.5;pointer-events:none;filter:drop-shadow(0 0 2px var(--rb-map-flash-color,#f4ad23))}
