@@ -12,7 +12,8 @@ def main():
     parser = argparse.ArgumentParser(description="Radio Bridge V2 — local simulation")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--net-port", type=int, default=8766,
-                        help="peer control port (default 8766; 0 disables networking)")
+                        help="peer control port (default 8766; 0 disables; "
+                             "if the port is busy the next free one is used)")
     parser.add_argument("--net-bind", default="0.0.0.0",
                         help="control listener address (default 0.0.0.0)")
     parser.add_argument("--no-net", action="store_true",

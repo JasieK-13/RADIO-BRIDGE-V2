@@ -9,8 +9,10 @@ Milestone scope (CR-20261130-network-first): loopback-only binding, network
 disabled by default, no NAT/UPnP/bootstrap/relay code, no remote PTT.
 """
 import asyncio
+import errno
 import ipaddress
 import logging
+import os
 import random
 import secrets
 import socket
@@ -62,6 +64,21 @@ CAPABILITIES = ["control_v1", "peer_text", CAP]
 
 # Auto-add cap for LAN discovery (CR-20261130-lan-autoadd); mirrors state.MAX_PEERS.
 MAX_PEERS = 20
+
+
+def _port_free(host, port):
+    """True when nothing is accepting connections on host:port.
+
+    A bind probe is not reliable on Windows: a socket can bind 127.0.0.1:PORT
+    while another holds 0.0.0.0:PORT. A connect probe sees the wildcard
+    listener, which is what actually matters for the control port.
+    """
+    target = "127.0.0.1" if host in ("0.0.0.0", "") else ("::1" if host == "::" else host)
+    try:
+        with socket.create_connection((target, port), timeout=0.3):
+            return False
+    except OSError:
+        return True
 
 
 class LinkManager:
@@ -124,9 +141,11 @@ class LinkManager:
         self._stun_server = (stun_host or STUN_DEFAULT_HOST,
                              int(stun_port or STUN_DEFAULT_PORT))
         self._udp_enabled = bool(udp_path)
-        self._server = await asyncio.start_server(
-            self._on_client, host=self._bind, port=self._port,
-            ssl=self._server_ssl_context())
+        self._server, bound = await self._listen(self._port, self._bind)
+        if bound != self._port:
+            log.warning("Control port %s was busy; using %s instead",
+                        self._port, bound)
+            self._port = bound
         self._listening = True
         for peer_id in self.peers:
             self.next_dial.setdefault(peer_id, time.monotonic())
@@ -142,6 +161,34 @@ class LinkManager:
         log.info("Peer networking listening on %s:%s (TLS pinned)",
                  self._bind, self._port)
         self._refresh()
+
+    async def _listen(self, port, bind, attempts=20):
+        """Bind the control listener, falling back to the next free port.
+
+        A busy port (another station on the same host, a stale process) moves
+        to port+1 and so on, so the station still starts and the UPnP mapping,
+        STUN report and status all use the port that was actually bound.
+        """
+        last_error = None
+        for offset in range(attempts):
+            candidate = port + offset
+            if not _port_free(bind, candidate):
+                last_error = OSError("%s:%s is in use" % (bind, candidate))
+                continue
+            try:
+                server = await asyncio.start_server(
+                    self._on_client, host=bind, port=candidate,
+                    ssl=self._server_ssl_context())
+            except OSError as exc:
+                last_error = exc
+                if exc.errno not in (errno.EADDRINUSE, errno.EACCES):
+                    raise
+                continue
+            sockets = server.sockets or []
+            bound = sockets[0].getsockname()[1] if sockets else candidate
+            return server, bound
+        raise OSError("no free control port in %s..%s: %s" % (
+            port, port + attempts - 1, last_error))
 
     async def stop(self):
         self.voice.detach()
