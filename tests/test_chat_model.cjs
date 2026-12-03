@@ -105,6 +105,22 @@ function run(source){
  const reload={localStorage:sw.localStorage};new Function("window","document",source)(reload,cd);
  check(reload.RadioChat.settingsHtml().includes('value="center" selected')&&reload.RadioChat.windowColoursHtml().includes('value="#aabbcc"'),"centre and colour settings persist");
  reload.RadioChat.setPrefs({});check(!properties["--rb-title-messages"]&&properties["--rb-popup-color"]==="#176b67","reset restores theme defaults");
+ const mapState={station:{id:"LOCAL"},stations:[{id:"LOCAL",name:"Local",latitude:0,longitude:0},{id:"A",name:"Exact",source:"manual",latitude:1,longitude:2},{id:"STN-123",name:"Manual marker",source:"manual",latitude:2,longitude:3},{id:"FAKE1",name:"Demo site",source:"fake",latitude:3,longitude:4},{id:"NOFIX",name:"No position",source:"manual"}]};
+ const api=window.RadioChat,entry=(from_id)=>({key:"station:"+from_id,message:{from_id}});
+ check(api.mapSender(mapState,entry("A"))==="A","exact sender station ID");
+ check(api.mapSender(mapState,entry("B"),[{peer:"B",marker:"STN-123"}])==="STN-123","explicit manual marker mapping");
+ check(api.mapSender(mapState,entry("B"))===null&&api.mapSender(mapState,entry("NOFIX"))===null,"unknown or unpositioned station skipped");
+ check(api.mapSender(mapState,entry("B"),[{peer:"B",marker:"FAKE1"}])===null&&api.mapSender(mapState,entry("LOCAL"))===null,"real arrivals never map to fake/local");
+ const fake=api.chooseDemoStation(mapState),fakeMessage=api.demoMessage(3,"now",fake);
+ check(fake.id==="FAKE1"&&fakeMessage.from==="Demo site (simulation)"&&api.mapSender(mapState,{key:"demo:incoming",message:fakeMessage})==="FAKE1","test uses existing fake marker");
+ check(!api.chooseDemoStation({stations:[]})&&api.mapSender(mapState,{key:"demo:incoming",message:api.demoMessage(4,"now")})===null,"test without fake station remains local notification only");
+ const arrivals=[],at=api.notificationTracker();at.update(snap([first]),null,x=>arrivals.push(x));
+ at.update(snap([first,second]),"station:A",x=>arrivals.push(x));at.update(snap([first,second]),null,x=>arrivals.push(x));
+ check(arrivals.length===1&&arrivals[0].message.id===2&&at.total()===0,"map arrival fires once even if chat read");
+ const p=api.clampToastPosition(-50,999,100,50,320,200);check(p.x===0&&p.y===150,"drag bounded to viewport");
+ const moved=api.toastMarkup([{key:"A",name:"Sender",message:{text:"body"},position:{x:10,y:20}}]);check(moved.includes("chat-toast-moved")&&moved.includes('left:10px;top:20px')&&moved.includes("arrow keys"),"dragged popup position and keyboard handle");
+ const links=api.normalizePrefs({mapLinks:[{peer:"B",marker:"STN-123"},{peer:"C",marker:"STN-123"},{peer:"B",marker:"A"},{peer:2,marker:"X"}],mapFlash:false,mapFlashColor:"#aabbcc"});
+ check(links.mapLinks.length===1&&!links.mapFlash&&links.mapFlashColor==="#aabbcc","bounded validated one-to-one map mappings and flash preference");
  return n;
 }
 if(typeof module!=="undefined"){module.exports=run;if(require.main===module){const fs=require("node:fs"),path=require("node:path");console.log(run(fs.readFileSync(path.join(__dirname,"../src/radio_bridge/web/static/chat.js"),"utf8"))+" chat model assertions passed");}}

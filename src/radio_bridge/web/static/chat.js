@@ -38,24 +38,26 @@
  // Read/unread is deliberately local to the current page session. No receipt or
  // protocol changes; initial retained history never produces new-message alerts.
  // Deliberately separate synthetic test history from real peer records and routes.
- function demoMessage(sequence,time){
-   return {id:"demo-incoming-"+sequence,key:"demo-incoming-"+sequence,dir:"rx",from:"Test station (simulation)",text:"Test incoming message #"+sequence,time,transport:"Local notification test — not received over IP"};
+ function chooseDemoStation(s){return (s.stations||[]).find(x=>x.source==="fake"&&x.id!==s.station?.id)||null;}
+ function demoMessage(sequence,time,fake=null){
+   return {id:"demo-incoming-"+sequence,key:"demo-incoming-"+sequence,dir:"rx",from:fake?String(fake.name||fake.id)+" (simulation)":"Test station (simulation)",mapStationId:fake?.id||null,text:"Test incoming message #"+sequence,time,transport:"Local notification test — not received over IP"};
  }
  function withDemo(groups,records){
-   if(records.length)groups.set(DEMO,{key:DEMO,name:"Test station (simulation)",route:null,online:false,records:[...records]});
+   if(records.length)groups.set(DEMO,{key:DEMO,name:records[records.length-1].from,route:null,online:false,records:[...records]});
    return groups;
  }
  function notificationTracker(){
    const seen=new Set(),unread=new Map();let initialized=false;
-   function update(groups,reading=null){
+   function update(groups,reading=null,onArrival=null){
      const present=new Set(),fresh=[];
      for(const [key,g] of groups){
        if(key===LOCAL)continue;
        for(const m of g.records){
          if(m.dir!=="rx")continue;
          present.add(m.key);
-         if(initialized&&!seen.has(m.key)&&key!==reading){
-           unread.set(m.key,key);fresh.push({key,name:g.name,message:m});
+         if(initialized&&!seen.has(m.key)){
+           const entry={key,name:g.name,message:m};onArrival?.(entry);
+           if(key!==reading){unread.set(m.key,key);fresh.push(entry);}
          }
          seen.add(m.key);
        }
@@ -81,18 +83,23 @@
    quickLimit:[["6","6 messages"],["12","12 messages"],["20","20 messages"]]
  };
  const windowColours=[["header","Application header"],["tools","Tools"],["messages","Message Centre"],["commands","Commands"],["peers","Server / Peers"],["settings","Settings"]];
- const colourDefaults={popupColor:"#176b67",badgeColor:"#b52d36",...Object.fromEntries(windowColours.map(([id])=>["colour_"+id,""]))};
+ const colourDefaults={popupColor:"#176b67",badgeColor:"#b52d36",mapFlashColor:"#f4ad23",...Object.fromEntries(windowColours.map(([id])=>["colour_"+id,""]))};
  const validColour=v=>typeof v==="string"&&/^#[0-9a-f]{6}$/i.test(v);
  function contrastColour(value){
    const rgb=(validColour(value)?value:"#315b89").slice(1).match(/../g).map(v=>parseInt(v,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
    const l=.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];return l>.179?"#000000":"#ffffff";
  }
- const defaults=()=>({...colourDefaults,style:"classic",position:"top-right",duration:"8",preview:"full",sound:"off",badge:"count",sendKey:"enter",quickLimit:"12",tabCount:false});
+ const defaults=()=>({...colourDefaults,style:"classic",position:"top-right",duration:"8",preview:"full",sound:"off",badge:"count",sendKey:"enter",quickLimit:"12",tabCount:false,mapFlash:true,mapLinks:[]});
  function normalizePrefs(raw){
    const p=defaults();
    for(const [key,values] of Object.entries(options))if(values.some(([v])=>v===raw?.[key]))p[key]=raw[key];
    if(typeof raw?.tabCount==="boolean")p.tabCount=raw.tabCount;
    for(const key of Object.keys(colourDefaults))if(validColour(raw?.[key]))p[key]=raw[key].toLowerCase();
+   if(typeof raw?.mapFlash==="boolean")p.mapFlash=raw.mapFlash;
+   const validId=v=>typeof v==="string"&&v.length>0&&v.length<=128;
+   if(Array.isArray(raw?.mapLinks))for(const l of raw.mapLinks.slice(0,50)){
+     if(validId(l?.peer)&&validId(l?.marker)&&!p.mapLinks.some(x=>x.peer===l.peer||x.marker===l.marker))p.mapLinks.push({peer:l.peer,marker:l.marker});
+   }
    return p;
  }
  let prefs=defaults(),prefSaved=true;
@@ -100,7 +107,7 @@
  function applyColours(){
    const style=document.documentElement?.style;if(!style)return;
    function apply(id,value){if(validColour(value)){style.setProperty("--rb-"+id,value);style.setProperty("--rb-"+id+"-fg",contrastColour(value));}else{style.removeProperty("--rb-"+id);style.removeProperty("--rb-"+id+"-fg");}}
-   apply("popup-color",prefs.popupColor);apply("badge-color",prefs.badgeColor);
+   apply("popup-color",prefs.popupColor);apply("badge-color",prefs.badgeColor);apply("map-flash-color",prefs.mapFlashColor);
    for(const [id] of windowColours)apply("title-"+id,prefs["colour_"+id]);
  }
  applyColours();
@@ -117,8 +124,28 @@
  function windowColoursHtml(){
    return '<fieldset id="rb-window-colours" class="ui-preferences"><legend>Window title-bar colours</legend><small>Choose colours independently. Text contrast adjusts automatically. Default follows the selected application theme.</small>'+windowColours.map(([id,label])=>colourField("colour_"+id,label)).join("")+'<div class="actions"><button type="button" data-chat-reset-window-colours>Reset all window colours</button></div><small id="rb-window-colour-status" role="status">'+prefStatus()+'</small></fieldset>';
  }
+ function positionedStation(s,id,fake=false){
+   if(!id||id===s.station?.id)return null;
+   return (s.stations||[]).find(x=>x.id===id&&(fake?x.source==="fake":x.source!=="fake")&&Number.isFinite(x.latitude)&&Number.isFinite(x.longitude))||null;
+ }
+ function mapSender(s,entry,links=[]){
+   if(entry.key===DEMO)return positionedStation(s,entry.message.mapStationId,true)?.id||null;
+   const peer=entry.message.from_id;
+   if(!peer)return null;
+   const exact=positionedStation(s,peer);
+   if(exact)return exact.id;
+   return positionedStation(s,links.find(x=>x.peer===peer)?.marker)?.id||null;
+ }
+ function mapLinksHtml(){
+   const s=state;if(!s)return '<small>Waiting for station list.</small>';
+   const markers=(s.stations||[]).filter(x=>positionedStation(s,x.id)),peers=[...model(s).values()].filter(g=>g.key.startsWith("station:"));
+   if(!peers.length)return '<small>No peer identities available to link yet.</small>';
+   return peers.map(g=>{const id=g.key.slice(8),exact=positionedStation(s,id),current=prefs.mapLinks.find(x=>x.peer===id)?.marker||"";
+     return '<div class="chat-map-link"><label>'+esc(g.name)+' · '+esc(id)+'</label>'+(exact?'<small>Matched station ID automatically</small>':'<select data-chat-map-peer="'+esc(id)+'" aria-label="Map marker for '+esc(g.name)+'"><option value="">No marker linked</option>'+markers.map(x=>'<option value="'+esc(x.id)+'"'+(current===x.id?' selected':'')+'>'+esc(x.name)+' · '+esc(x.id)+'</option>').join("")+'</select>')+'</div>';
+   }).join("");
+ }
  function settingsHtml(){
-   return '<div id="rb-chat-preferences"><fieldset class="ui-preferences chat-pref-grid"><legend>Incoming message notifications</legend>'+preferenceSelect("style","Popup style")+preferenceSelect("position","Popup position")+preferenceSelect("duration","Display duration")+preferenceSelect("preview","Notification privacy")+preferenceSelect("sound","Notification sound")+colourField("popupColor","Popup title colour")+'<small>Future priority colours: normal, high and urgent; not yet active.</small><div class="actions"><button type="button" data-chat-test-sound>Preview sound</button><button type="button" data-chat-test-incoming>Test incoming message (2s delay)</button></div><small>Sounds use the browser audio output after interaction; muted while PC voice is transmitting or receiving. Popups appear for unread messages, not the conversation currently being read.</small></fieldset><fieldset class="ui-preferences chat-pref-grid"><legend>Messages</legend>'+preferenceSelect("badge","Unread indicator")+colourField("badgeColor","Unread indicator colour")+preferenceSelect("quickLimit","Quick Chat history")+preferenceSelect("sendKey","Message Centre send shortcut")+'<label class="auto-row"><input type="checkbox" data-chat-pref="tabCount"'+(prefs.tabCount?' checked':'')+'> Show unread count in browser tab title</label><div class="actions"><button type="button" data-chat-reset-prefs>Reset message settings</button></div><small id="rb-chat-pref-status" role="status">'+prefStatus()+'</small></fieldset></div>';
+   return '<div id="rb-chat-preferences"><fieldset class="ui-preferences chat-pref-grid"><legend>Incoming message notifications</legend>'+preferenceSelect("style","Popup style")+preferenceSelect("position","Popup position")+preferenceSelect("duration","Display duration")+preferenceSelect("preview","Notification privacy")+preferenceSelect("sound","Notification sound")+colourField("popupColor","Popup title colour")+'<small>Future priority colours: normal, high and urgent; not yet active.</small><div class="actions"><button type="button" data-chat-test-sound>Preview sound</button><button type="button" data-chat-test-incoming>Test incoming message (2s delay)</button></div><small>Sounds use the browser audio output after interaction; muted while PC voice is transmitting or receiving. Popups appear for unread messages, not the conversation currently being read.</small></fieldset><fieldset class="ui-preferences chat-pref-grid"><legend>Messages</legend>'+preferenceSelect("badge","Unread indicator")+colourField("badgeColor","Unread indicator colour")+preferenceSelect("quickLimit","Quick Chat history")+preferenceSelect("sendKey","Message Centre send shortcut")+'<label class="auto-row"><input type="checkbox" data-chat-pref="tabCount"'+(prefs.tabCount?' checked':'')+'> Show unread count in browser tab title</label><div class="actions"><button type="button" data-chat-reset-prefs>Reset message settings</button></div><small id="rb-chat-pref-status" role="status">'+prefStatus()+'</small></fieldset><fieldset class="ui-preferences chat-pref-grid"><legend>Map message activity</legend><label class="auto-row"><input type="checkbox" data-chat-pref="mapFlash"'+(prefs.mapFlash?' checked':'')+'> Flash sender marker three times</label>'+colourField("mapFlashColor","Map flash colour")+'<small>Existing station IDs match automatically. Link manually added map markers below; no new positions are created or shared. Test messages use an existing fake station if available.</small>'+mapLinksHtml()+'</fieldset></div>';
  }
  function syncPrefs(){
    for(const id of ["rb-chat-preferences","rb-window-colours"]){
@@ -132,11 +159,14 @@
          const label=root.querySelector('[data-chat-colour-value="'+key+'"]');if(label)label.textContent=v||"Theme default";
        }else if(e.value!==v)e.value=v;
      }
+     for(const e of root.querySelectorAll("[data-chat-map-peer]")){const value=prefs.mapLinks.find(x=>x.peer===e.dataset.chatMapPeer)?.marker||"";if(e.value!==value)e.value=value;}
      const status=root.querySelector(id==="rb-chat-preferences"?"#rb-chat-pref-status":"#rb-window-colour-status");if(status)status.textContent=prefStatus();
    }
  }
  function setPrefs(raw){
    const previous=prefs;prefs=normalizePrefs(raw);savePrefs();applyColours();
+   if(previous.position!==prefs.position){for(const t of toasts.values())delete t.position;}
+   if(!prefs.mapFlash)window.RadioMapPreview?.clearMessageFlashes?.();
    if(prefs.style==="off"){for(const key of toasts.keys())dropToast(key);}
    else if(previous.duration!==prefs.duration){for(const [key,t] of toasts){if(t.timer!==null)window.clearTimeout(t.timer);t.timer=toastTimer(key);}}
    syncPrefs();paintToasts();paint();
@@ -163,15 +193,16 @@
  const countLabel=n=>n>99?"99+":String(n);
  const envelope='<svg class="chat-envelope" aria-hidden="true" viewBox="0 0 20 16" fill="none"><rect x="1" y="1" width="18" height="14" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="m1.5 2 8.5 6.5L18.5 2" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
  function badgeMarkup(n,mode="count"){if(!n||mode==="off")return "";if(mode==="dot")return '<span class="chat-notify-dot" aria-hidden="true"></span>';return n?'<span class="chat-notify-count" aria-hidden="true">'+countLabel(n)+'</span>':"";}
+ function clampToastPosition(x,y,w,h,vw,vh){return {x:Math.round(Math.max(0,Math.min(Math.max(0,vw-w),x))),y:Math.round(Math.max(0,Math.min(Math.max(0,vh-h),y)))};}
  function toastMarkup(entries,privacy="full"){
-   return entries.map(({key,name,message})=>'<div class="chat-toast"><div class="chat-toast-heading"><span>'+envelope+' New message</span><button type="button" class="chat-toast-dismiss" data-chat-toast-dismiss="'+esc(key)+'" aria-label="Dismiss notification">×</button></div><button type="button" class="chat-toast-open" data-chat-toast-open="'+esc(key)+'"><strong>'+esc(privacy==="private"?"New message":name)+'</strong>'+(privacy==="full"?'<span>'+esc(message.text)+'</span>':"")+'<small>Open conversation</small></button></div>').join("");
+   return entries.map(({key,name,message,position})=>'<div class="chat-toast'+(position?' chat-toast-moved':'')+'" data-chat-toast-key="'+esc(key)+'"'+(position?' style="left:'+position.x+'px;top:'+position.y+'px"':'')+'><div class="chat-toast-heading" tabindex="0" aria-label="Notification title bar; drag or use arrow keys to move"><span>'+envelope+' New message</span><button type="button" class="chat-toast-dismiss" data-chat-toast-dismiss="'+esc(key)+'" aria-label="Dismiss notification">×</button></div><button type="button" class="chat-toast-open" data-chat-toast-open="'+esc(key)+'"><strong>'+esc(privacy==="private"?"New message":name)+'</strong>'+(privacy==="full"?'<span>'+esc(message.text)+'</span>':"")+'<small>Open conversation</small></button></div>').join("");
  }
  function paintToasts(){
    let host=document.getElementById("rb-message-toasts");
    if(!host&&toasts.size){host=document.createElement("aside");host.id="rb-message-toasts";host.setAttribute("aria-label","Message notifications");host.setAttribute("aria-live","polite");document.body.append(host);}
-   if(host){host.setAttribute("data-position",prefs.position);host.setAttribute("data-style",prefs.style);host.innerHTML=toastMarkup([...toasts.values()].reverse(),prefs.preview);}
+   if(host){host.setAttribute("data-position",prefs.position);host.setAttribute("data-style",prefs.style);const entries=[...toasts.values()].reverse();host.innerHTML=entries.length?'<div class="chat-toast-stack">'+toastMarkup(entries.filter(t=>!t.position),prefs.preview)+'</div>'+toastMarkup(entries.filter(t=>t.position),prefs.preview):"";}
  }
- function dropToast(key){const t=toasts.get(key);if(!t)return false;if(t.timer!==null)window.clearTimeout(t.timer);toasts.delete(key);return true;}
+ function dropToast(key){const t=toasts.get(key);if(!t)return false;if(t.timer!==null)window.clearTimeout(t.timer);toasts.delete(key);if(drag?.key===key)drag=null;return true;}
  function toastTimer(key){return prefs.duration==="0"?null:window.setTimeout(()=>{if(dropToast(key))paintToasts();},Number(prefs.duration)*1000);}
  function showToasts(fresh){
    if(fresh.length)playSound();
@@ -180,13 +211,39 @@
    // Keep only the latest popup per conversation, at most three on screen.
    const latest=new Map();for(const entry of fresh)latest.set(entry.key,entry);
    for(const entry of prefs.style==="off"?[]:latest.values()){
-     dropToast(entry.key);
+     const position=toasts.get(entry.key)?.position;dropToast(entry.key);
      while(toasts.size>=3)dropToast(toasts.keys().next().value);
      const timer=toastTimer(entry.key);
-     toasts.set(entry.key,{...entry,timer});changed=true;
+     toasts.set(entry.key,{...entry,timer,position});changed=true;
    }
    if(changed)paintToasts();
  }
+ let drag=null;
+ function toastElement(key){return [...(document.querySelectorAll?.("[data-chat-toast-key]")||[])].find(el=>el.dataset.chatToastKey===key);}
+ function moveToast(key,x,y,w,h,render=false){
+   const t=toasts.get(key);if(!t)return;
+   t.position=clampToastPosition(x,y,w,h,window.innerWidth||document.documentElement?.clientWidth||w,window.innerHeight||document.documentElement?.clientHeight||h);
+   if(render)paintToasts();
+   else {const el=toastElement(key);if(el){el.style.left=t.position.x+"px";el.style.top=t.position.y+"px";}}
+ }
+ document.addEventListener("pointerdown",e=>{
+   const heading=e.target.closest?.(".chat-toast-heading");if(!heading||e.button!==0||e.target.closest?.("button"))return;
+   const el=heading.closest("[data-chat-toast-key]"),key=el?.dataset.chatToastKey,t=toasts.get(key);if(!t)return;
+   e.preventDefault();const r=el.getBoundingClientRect();
+   const host=document.getElementById("rb-message-toasts");try{host?.setPointerCapture?.(e.pointerId);}catch{}
+   if(t.timer!==null)window.clearTimeout(t.timer);t.timer=null;
+   drag={key,pointer:e.pointerId,dx:e.clientX-r.left,dy:e.clientY-r.top,w:r.width,h:r.height};
+   moveToast(key,r.left,r.top,r.width,r.height,true);
+ });
+ document.addEventListener("pointermove",e=>{if(drag&&drag.pointer===e.pointerId)moveToast(drag.key,e.clientX-drag.dx,e.clientY-drag.dy,drag.w,drag.h);});
+ function endDrag(e){if(!drag||drag.pointer!==e.pointerId)return;const t=toasts.get(drag.key),key=drag.key;drag=null;if(t)t.timer=toastTimer(key);}
+ for(const type of ["pointerup","pointercancel","lostpointercapture"])document.addEventListener(type,endDrag);
+ document.addEventListener("keydown",e=>{
+   if(!e.target.matches?.(".chat-toast-heading")||!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key))return;
+   const el=e.target.closest("[data-chat-toast-key]"),key=el.dataset.chatToastKey,r=el.getBoundingClientRect();
+   e.preventDefault();moveToast(key,r.left+(e.key==="ArrowRight"?20:e.key==="ArrowLeft"?-20:0),r.top+(e.key==="ArrowDown"?20:e.key==="ArrowUp"?-20:0),r.width,r.height,!toasts.get(key)?.position);toastElement(key)?.querySelector(".chat-toast-heading")?.focus({preventScroll:true});
+ });
+ window.addEventListener?.("resize",()=>{for(const [key,t] of toasts){if(!t.position)continue;const r=toastElement(key)?.getBoundingClientRect();if(r)moveToast(key,t.position.x,t.position.y,r.width,r.height);}});
  function paintBadge(button,label,n,withIcon){
    if(!button)return;
    const value=label+":"+n+":"+prefs.badge;
@@ -205,7 +262,7 @@
    if(!state||demoPending)return;
    demoPending=true;paint();
    window.setTimeout(()=>{
-     demoPending=false;demoHistory.push(demoMessage(++demoSequence,new Date().toISOString()));
+     demoPending=false;demoHistory.push(demoMessage(++demoSequence,new Date().toISOString(),chooseDemoStation(state)));
      if(demoHistory.length>20)demoHistory.shift();
      update(state);
    },2000);
@@ -226,7 +283,10 @@
    state=s;groups=withDemo(model(s),demoHistory);
    if(!groups.has(selected))selected=ALL;
    if(!groups.has(quick))quick=ALL;
-   showToasts(notifications.update(groups,readingKey()));
+   showToasts(notifications.update(groups,readingKey(),entry=>{
+     if(!prefs.mapFlash)return;
+     const id=mapSender(s,entry,prefs.mapLinks);if(id)window.RadioMapPreview?.flashMessageStation?.(id);
+   }));
    paint();
  }
  function select(k){if(!groups.has(k))return;selected=k;read(k);error="";paint(true);}
@@ -331,12 +391,12 @@
  });
  document.addEventListener("input",e=>{if(e.target.id==="chat-search"){search=e.target.value;paint();return;}
    const f=e.target.closest?.("[data-chat-form]");if(f&&e.target.name==="body"){drafts.set(f.dataset.chatForm==="quick"?quick:selected,e.target.value);paint();}});
- document.addEventListener("change",e=>{const key=e.target.dataset?.chatPref;if(key&&Object.hasOwn(defaults(),key)){setPrefs({...prefs,[key]:e.target.type==="checkbox"?e.target.checked:e.target.value});unlockSound();return;}if(e.target.id==="voice-relay-proxy"){const original=document.getElementById("voice-relay");if(original&&!original.disabled&&original.checked!==e.target.checked)original.click();syncRelay();return;}if(e.target.closest?.('[data-chat-form="quick"]')&&e.target.name==="station"){quick=e.target.value;error="";paint(true);}});
+ document.addEventListener("change",e=>{const peer=e.target.dataset?.chatMapPeer;if(peer&&state){const marker=e.target.value;const links=prefs.mapLinks.filter(x=>x.peer!==peer&&x.marker!==marker);if(positionedStation(state,marker))links.push({peer,marker});setPrefs({...prefs,mapLinks:links});return;}const key=e.target.dataset?.chatPref;if(key&&Object.hasOwn(defaults(),key)){setPrefs({...prefs,[key]:e.target.type==="checkbox"?e.target.checked:e.target.value});unlockSound();return;}if(e.target.id==="voice-relay-proxy"){const original=document.getElementById("voice-relay");if(original&&!original.disabled&&original.checked!==e.target.checked)original.click();syncRelay();return;}if(e.target.closest?.('[data-chat-form="quick"]')&&e.target.name==="station"){quick=e.target.value;error="";paint(true);}});
  document.addEventListener("submit",e=>{if(e.target.matches?.("[data-chat-form]")){e.preventDefault();send(e.target);}});
  document.addEventListener("keydown",e=>{if(e.target.matches?.('[data-chat-form] textarea')&&e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&(prefs.sendKey==="enter"||e.ctrlKey||e.metaKey)){e.preventDefault();e.target.form.requestSubmit();}});
  document.addEventListener("rb-window-content",()=>{const k=readingKey();if(k)read(k);paint();});
  document.addEventListener("visibilitychange",readActive);
  document.addEventListener("focusin",readActive);
  window.addEventListener?.("focus",readActive);
- window.RadioChat={model,quickHistory,notificationTracker,toastMarkup,badgeMarkup,demoMessage,withDemo,settingsHtml,windowColoursHtml,contrastColour,normalizePrefs,setPrefs,update,paint,select,syncRelay,setPreviewHidden(value){previewHidden=value;}};
+ window.RadioChat={model,quickHistory,notificationTracker,toastMarkup,badgeMarkup,demoMessage,withDemo,settingsHtml,windowColoursHtml,contrastColour,normalizePrefs,setPrefs,clampToastPosition,chooseDemoStation,mapSender,update,paint,select,syncRelay,setPreviewHidden(value){previewHidden=value;}};
 })();

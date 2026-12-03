@@ -19,6 +19,31 @@
   const fmt=(n,d)=>n==null||!Number.isFinite(n)?"—":Number(n).toFixed(d);
   const fmtAccuracy=m=>m==null||!Number.isFinite(m)?"unknown accuracy":(m>=1000?"±"+(m/1000).toFixed(1)+" km":"±"+Math.round(m)+" m");
   const stationById=(state,id)=>(state.stations||[]).find(s=>s.id===id);
+  const activity=new Map();
+  function flashPhase(elapsed){return elapsed>=0&&elapsed<2400&&Math.floor(elapsed/400)%2===0;}
+  function syncMessageFlashes(){
+    const now=Date.now();
+    for(const el of document.querySelectorAll("[data-rb-message-station]")){
+      const t=activity.get(el.dataset.rbMessageStation);
+      el.classList.toggle("rb-message-flashing",!!t&&flashPhase(now-t.start));
+    }
+  }
+  function clearMessageFlashes(){
+    for(const t of activity.values())window.clearTimeout(t.timer);
+    activity.clear();syncMessageFlashes();
+  }
+  function flashMessageStation(id){
+    if(typeof id!=="string"||!id)return;
+    const old=activity.get(id);if(old)window.clearTimeout(old.timer);
+    const t={start:Date.now(),timer:null};activity.set(id,t);
+    function tick(){
+      if(activity.get(id)!==t)return;
+      const elapsed=Date.now()-t.start;
+      if(elapsed>=2400){activity.delete(id);syncMessageFlashes();return;}
+      syncMessageFlashes();t.timer=window.setTimeout(tick,Math.max(1,400-elapsed%400));
+    }
+    tick();
+  }
   function distanceM(lat1,lon1,lat2,lon2){
     const r=6371000,dLat=(lat2-lat1)*Math.PI/180,dLon=(lon2-lon1)*Math.PI/180;
     const x=dLon*Math.cos((lat1+lat2)*Math.PI/360),y=dLat;
@@ -133,13 +158,13 @@
       if(!fallbackEl){fallbackEl=document.createElement("div");fallbackEl.className="map-fallback";}
       fallbackEl.innerHTML=fallbackSvg(lastState);
       if(fallbackEl.parentNode!==mount)mount.appendChild(fallbackEl);
-      return;
+      syncMessageFlashes();return;
     }
     if(fallbackEl&&fallbackEl.parentNode)fallbackEl.remove();
     if(!container){container=document.createElement("div");container.id="rb-map";if(typeof ResizeObserver!=="undefined"){resizeObserver=new ResizeObserver(()=>{if(map&&container.clientWidth>0&&container.clientHeight>0)map.invalidateSize({pan:false});});resizeObserver.observe(container);}}
     if(container.parentNode!==mount)mount.appendChild(container);
     if(!map)initLeaflet();
-    updateLayers(lastState);
+    updateLayers(lastState);syncMessageFlashes();
     const w=container.clientWidth,h=container.clientHeight;
     if(w>0&&h>0&&(Math.abs(w-lastW)>1||Math.abs(h-lastH)>1)){
       map.invalidateSize();lastW=w;lastH=h;
@@ -175,7 +200,7 @@
       const title=s.name+(isFake?" [TEST]":isLocal?" [LOCAL]":"");
       const style=appearance.get(role),size=style.size;
       const icon=L.divIcon({className:"rb-station-icon rb-station-"+role,
-        html:'<span class="rb-station-dot" style="'+appearance.markerStyle(role)+'" aria-hidden="true"></span>',
+        html:'<span class="rb-station-dot" data-rb-message-station="'+esc(s.id)+'" style="'+appearance.markerStyle(role)+'" aria-hidden="true"></span>',
         iconSize:[size,size],iconAnchor:[size/2,size/2]});
       const marker=L.marker([s.latitude,s.longitude],{icon,title:tooltip.replace(/&(?:amp|lt|gt|quot|#39);/g,c=>({"&amp;":"&","&lt;":"<","&gt;":">","&quot;":'"',"&#39;":"'"}[c])),
         alt:title,keyboard:true,zIndexOffset:isLocal?1000:500});
@@ -264,7 +289,7 @@
      Clearly labelled; distances/rings are illustrative only. */
   function fallbackSvg(state){
     const pts=(state.stations||[]).filter(s=>typeof s.latitude==="number")
-      .map(s=>({lat:s.latitude,lon:s.longitude,name:s.name,fake:s.source==="fake",local:s.id===(state.station&&state.station.id)}));
+      .map(s=>({id:s.id,lat:s.latitude,lon:s.longitude,name:s.name,fake:s.source==="fake",local:s.id===(state.station&&state.station.id)}));
     const trail=(state.positions||[]).slice().reverse()
       .filter(p=>typeof p.latitude==="number").map(p=>({lat:p.latitude,lon:p.longitude}));
     if(!pts.length&&!trail.length){
@@ -293,7 +318,7 @@
     const labels=appearance.get("labels");
     const markers=LAYERS.stations?pts.map(p=>{
       const x=X(p.lon),y=Y(p.lat),role=p.fake?"fake":p.local?"local":"configured",size=appearance.get(role).size;
-      return appearance.svgPoint(role,x,y,0.8)+(labels.visible?'<text x="'+x+'" y="'+(y-size/2-4)+'" font-size="'+labels.size+'" font-weight="bold" text-anchor="middle" fill="'+labels.color+'" stroke="'+labels.background+'" stroke-width="3" paint-order="stroke" opacity="'+labels.opacity/100+'">'+esc(p.name)+(p.fake?" [TEST]":p.local?" [LOCAL]":"")+'</text>':"");
+      return appearance.svgPoint(role,x,y,0.8)+'<circle class="rb-message-flash-ring" data-rb-message-station="'+esc(p.id)+'" cx="'+x+'" cy="'+y+'" r="'+(size/2+7)+'" fill="none" aria-hidden="true"/>'+(labels.visible?'<text x="'+x+'" y="'+(y-size/2-4)+'" font-size="'+labels.size+'" font-weight="bold" text-anchor="middle" fill="'+labels.color+'" stroke="'+labels.background+'" stroke-width="3" paint-order="stroke" opacity="'+labels.opacity/100+'">'+esc(p.name)+(p.fake?" [TEST]":p.local?" [LOCAL]":"")+'</text>':"");
     }).join(""):"";
     return '<div class="map-label">Offline schematic — map tiles unavailable</div>'+
       '<svg class="network-map" viewBox="0 0 480 270" role="img" aria-label="Offline schematic network map with synthetic station and coverage layers">'+
@@ -402,5 +427,5 @@
     }
   });
 
-  window.RadioMapPreview={render,setLayer,positionForm:formHtml,refreshAppearance(){if(lastState)scheduleAttach();}};
+  window.RadioMapPreview={render,setLayer,positionForm:formHtml,flashMessageStation,clearMessageFlashes,flashPhase,refreshAppearance(){if(lastState)scheduleAttach();}};
 })();
