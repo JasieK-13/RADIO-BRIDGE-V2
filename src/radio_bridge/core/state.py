@@ -265,6 +265,22 @@ class Gateway:
                 del positions[station_id]
                 self.store.set_setting(db, "station_positions", positions)
                 self.event(db, "MAP", "Station removed")
+            elif action == "set_peer_share_location":
+                peer_id = payload.get("peer_id")
+                enabled = payload.get("enabled")
+                if not isinstance(enabled, bool):
+                    raise InvalidAction("enabled must be true or false.")
+                peers = self.store.setting(db, "net_peers", []) or []
+                found = False
+                for peer in peers:
+                    if peer.get("id") == peer_id:
+                        peer["share_location"] = enabled
+                        found = True
+                if not found:
+                    raise InvalidAction("Unknown peer.")
+                self.store.set_setting(db, "net_peers", peers)
+                self.event(db, "SETTINGS", "Location sharing with the peer %s" % ("enabled" if enabled else "disabled"))
+                publish_location = enabled
             elif action == "set_share_accuracy":
                 metres = payload.get("metres")
                 if isinstance(metres, bool) or not isinstance(metres, int) or not 10 <= metres <= 100000:

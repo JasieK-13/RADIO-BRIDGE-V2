@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-03 — Verified-only, per-peer location sharing with expiry (#23)
+- `LOCATION` frames are sent only to **verified** peers and accepted only from them; each peer has a per-peer grant/revoke switch (`set_peer_share_location`).
+- Shared locations expire after 900 s without a refresh.
+- Coarsening default is 10 km (variable 10–100000 m); the map draws a shaded area with no point marker.
+- Inbound pin conflicts are refused (`pin_conflict`) and peer presence (`since`, `last_seen_at`) persists across restarts (rebased packet-sync slice).
+- API/status additions documented in `docs/UI-API-CONTRACT.md`; station/role structure in `docs/ARCH-STRUCTURE.md`.
+- Tests: location policy, expiry, pin conflicts and presence covered by unit tests; full suite run below.
+
 ## 2026-12-03 — Packet sync: pin-conflict refusal and durable presence (#23)
 - Inbound links presenting a different certificate for a peer with a pinned station id are refused (`pin_conflict`) instead of being adopted as a new peer; the existing peer is marked `blocked` and an event is logged. The outbound path already refused a pin mismatch.
 - Peer records now persist `since` (link established) and `last_seen_at` (link closed), and `/api/v1/status` exposes them, so presence survives a restart.

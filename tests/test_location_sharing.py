@@ -51,3 +51,33 @@ def test_coarsen_position_snaps_to_the_requested_grid():
     assert abs(coarse[0] - lat) < 0.01
     assert coarse != fine
     assert -90 <= coarse[0] <= 90 and -180 <= coarse[1] <= 180
+
+def test_share_policy_only_verified_and_opt_in():
+    from radio_bridge.net.manager import LinkManager
+    class Stub:
+        def __init__(self, peers):
+            self.peers = peers
+    stub = Stub({
+        "PR-1": {"verified": True},
+        "PR-2": {"verified": False},
+        "PR-3": {"verified": True, "share_location": False},
+    })
+    assert LinkManager._peer_allows_share(stub, "PR-1") is True
+    assert LinkManager._peer_allows_share(stub, "PR-2") is False
+    assert LinkManager._peer_allows_share(stub, "PR-3") is False
+
+
+def test_stale_shared_entries_expire():
+    from datetime import datetime, timedelta, timezone
+    from radio_bridge.net.manager import LinkManager
+    now = datetime.now(timezone.utc)
+    class Stub:
+        def __init__(self, shared):
+            self._shared = shared
+    stub = Stub({
+        "OLD": {"updated_at": (now - timedelta(minutes=30)).isoformat()},
+        "NEW": {"updated_at": now.isoformat()},
+    })
+    LinkManager._expire_shared(stub)
+    assert "OLD" not in stub._shared
+    assert "NEW" in stub._shared

@@ -67,6 +67,9 @@ CAPABILITIES = ["control_v1", "peer_text", CAP]
 # Auto-add cap for LAN discovery (CR-20261130-lan-autoadd); mirrors state.MAX_PEERS.
 MAX_PEERS = 20
 
+# Shared locations expire if the sender stops refreshing them.
+SHARED_TTL_SECONDS = 900
+
 
 def _coarsen_position(latitude, longitude, accuracy_m):
     """Round a position to a grid of about ``accuracy_m`` metres (privacy)."""
@@ -1078,6 +1081,9 @@ class LinkManager:
 
     def on_location(self, link, message):
         """Store a location shared by a connected peer (opt-in at the sender)."""
+        peer = self.peers.get(link.peer_id) or {}
+        if not peer.get("verified"):
+            return  # unverified stations cannot place themselves on the map
         station_id = message.get("station_id", "")
         if not station_id or station_id != link.remote_id:
             return  # a link may only speak for its own station
@@ -1115,9 +1121,14 @@ class LinkManager:
             positions = self.store.setting(db, "station_positions", None) or {}
         return positions.get("local")
 
+    def _peer_allows_share(self, peer_id):
+        """Location only goes to verified peers, and each can opt out."""
+        peer = self.peers.get(peer_id) or {}
+        return bool(peer.get("verified")) and peer.get("share_location", True)
+
     def _send_location(self, peer_id):
         link = self.links.get(peer_id)
-        if link is None or not self._share_enabled():
+        if link is None or not self._share_enabled() or not self._peer_allows_share(peer_id):
             return
         position = self._local_position()
         if not position:
@@ -1193,7 +1204,18 @@ class LinkManager:
             runtime["observed"] = observed
         self._refresh()
 
+    def _expire_shared(self):
+        cutoff = time.time() - SHARED_TTL_SECONDS
+        for key, entry in list(self._shared.items()):
+            try:
+                stamp = datetime.fromisoformat(entry["updated_at"]).timestamp()
+            except (KeyError, ValueError):
+                continue
+            if stamp < cutoff:
+                self._shared.pop(key, None)
+
     def _refresh(self):
+        self._expire_shared()
         peers = []
         for peer in self.peers.values():
             runtime = self.peer_runtime.get(peer["id"], {})
@@ -1206,6 +1228,7 @@ class LinkManager:
                 "enabled": enabled,
                 "fingerprint": peer.get("fingerprint"),
                 "verified": peer.get("verified", False),
+                "share_location": peer.get("share_location", True),
                 "remote_id": peer.get("remote_id") or runtime.get("remote_id"),
                 "auto": peer.get("auto", False),
                 "status": runtime.get("status",
