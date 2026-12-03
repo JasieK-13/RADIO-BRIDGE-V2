@@ -94,6 +94,7 @@ class Gateway:
         return {
             "station": {"id": self.store.setting(db, "station_id", ""), "name": name},
             "mode": "simulation", "settings": {"stationName": name,
+                                              "locationSharing": bool(self.store.setting(db, "share_location", False)),
                                               "autoLocation": self.store.setting(db, "auto_location", dict(DEFAULT_AUTO_LOCATION))},
             "receiver": {"state": self.receiver, "backend": "Mock RTL-SDR"},
             "transmitter": {"state": "Disabled", "enabled": False},
@@ -150,6 +151,16 @@ class Gateway:
         """
         stored = self.store.setting(db, "station_positions", None) or {}
         local_id = self.store.setting(db, "station_id", "")
+        merged = dict(stored)
+        if self.network is not None:
+            try:
+                shared = self.network.status().get("shared_stations") or []
+            except Exception:  # pragma: no cover - status must never break the map
+                shared = []
+            for entry in shared:
+                station_id = entry.get("id")
+                if station_id and station_id != "local" and station_id != local_id:
+                    merged.setdefault(station_id, entry)
         local = stored.get("local")
         local_station = {"id": local_id, "name": local_name, "source": "none"}
         if local:
@@ -160,7 +171,7 @@ class Gateway:
                     local_station[key] = local[key]
         stations = [local_station]
         links = []
-        for station_id, entry in stored.items():
+        for station_id, entry in merged.items():
             if station_id == "local":
                 continue
             stations.append({"id": station_id, "name": entry.get("name", station_id),
@@ -182,6 +193,7 @@ class Gateway:
         return stations, links
 
     def dispatch(self, action, payload):
+        publish_location = False
         with self.lock, self.store.connect() as db:
             next_rx = self.receiver
             if action in ACTIONS:
@@ -219,6 +231,7 @@ class Gateway:
                 positions[station_id] = entry
                 self.store.set_setting(db, "station_positions", positions)
                 self.event(db, "MAP", "Station position updated (%s)" % ("device estimate" if source == "device" else "manual"))
+                publish_location = True
             elif action == "add_station":
                 name = payload.get("name")
                 latitude, longitude = payload.get("latitude"), payload.get("longitude")
@@ -248,6 +261,13 @@ class Gateway:
                 del positions[station_id]
                 self.store.set_setting(db, "station_positions", positions)
                 self.event(db, "MAP", "Station removed")
+            elif action == "set_location_sharing":
+                enabled = payload.get("enabled")
+                if not isinstance(enabled, bool):
+                    raise InvalidAction("enabled must be true or false.")
+                self.store.set_setting(db, "share_location", enabled)
+                self.event(db, "SETTINGS", "Location sharing %s" % ("enabled" if enabled else "disabled"))
+                publish_location = enabled
             elif action == "set_auto_location":
                 enabled = payload.get("enabled")
                 interval = payload.get("interval_minutes", DEFAULT_AUTO_LOCATION["interval_minutes"])
@@ -355,7 +375,10 @@ class Gateway:
             if self.network is not None:
                 self.network.reconfigure()
             self.receiver = next_rx
-            return self._snapshot(db)
+            result = self._snapshot(db)
+        if publish_location and self.network is not None:
+            self.network.publish_location()
+        return result
 
     def stop(self):
         with self.lock, self.store.connect() as db:

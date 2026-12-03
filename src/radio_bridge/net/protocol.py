@@ -25,7 +25,7 @@ MAX_STATIONS_ADVERTISED = 20
 MAX_MESSAGES_PER_WINDOW = 40
 RATE_WINDOW_SECONDS = 10.0
 MESSAGE_TYPES = ("HELLO", "CHALLENGE", "AUTH", "HELLO_ACK", "PING", "PONG", "MSG",
-                 "STATIONS", "UDP_INFO", "VOICE", "ERROR")
+                 "STATIONS", "UDP_INFO", "VOICE", "LOCATION", "ERROR")
 ERROR_CODES = (
     "unknown_peer",
     "ambiguous_peer",
@@ -91,6 +91,8 @@ _SCHEMA = {
     "STATIONS": {"session": str, "stations": list},
     "UDP_INFO": {"session": str, "ip": str, "port": int, "token": str},
     "VOICE": {"session": str, "kind": str, "call": str},
+    "LOCATION": {"session": str, "station_id": str, "name": str,
+                 "latitude": (int, float), "longitude": (int, float)},
     "ERROR": {"session": str, "code": str, "reason": str},
 }
 
@@ -125,6 +127,17 @@ def validate(message):
             return "invalid field: %s" % field
     if mtype == "VOICE":
         return valid_voice(message)
+    if mtype == "LOCATION":
+        latitude, longitude = message["latitude"], message["longitude"]
+        if isinstance(latitude, bool) or isinstance(longitude, bool):
+            return "invalid position"
+        if not (-90.0 <= latitude <= 90.0 and -180.0 <= longitude <= 180.0):
+            return "invalid position"
+        if not 1 <= len(message["station_id"]) <= MAX_STATION_ID_CHARS \
+                or not message["station_id"].isprintable():
+            return "invalid station id"
+        if not 1 <= len(message["name"]) <= MAX_NAME_CHARS or not message["name"].isprintable():
+            return "invalid station name"
     if mtype in ("HELLO", "HELLO_ACK"):
         if not message["station_id"].isprintable() or not 1 <= len(message["station_id"]) <= MAX_STATION_ID_CHARS:
             return "invalid station id"

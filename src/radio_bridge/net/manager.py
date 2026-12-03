@@ -94,6 +94,7 @@ class LinkManager:
         self.next_dial = {}   # peer_id -> monotonic time of next attempt
         self.backoff = {}     # peer_id -> seconds until next retry
         self.peer_runtime = {}  # peer_id -> status dict
+        self._shared = {}       # station_id -> location shared by a connected peer
         self._loop = None
         self._reconfig_event = None
         self._server = None
@@ -407,6 +408,7 @@ class LinkManager:
                     "stun": dict(self._stun_status),
                     "discovered": self.discovery.snapshot(),
                     "via": [dict(v) for v in cache.get("via", [])],
+                    "shared_stations": [dict(v) for v in self._shared.values()],
                     "observed": dict(self._observed) if self._observed else None,
                     "peers": [dict(p) for p in cache["peers"]]}
 
@@ -1013,11 +1015,59 @@ class LinkManager:
                          observed=("%s:%s" % link.remote_addr) if link.remote_addr else None)
         self._event("NETWORK", "Peer link established: %s (%s, protocol %s)" % (
             peer.get("name", "?"), link.remote_id, link.remote_version))
+        self._send_location(peer_id)
         self._advertise()
         if self._udp_enabled:
             task = asyncio.create_task(self._start_udp_path(peer_id))
             self._tasks.append(task)
         return link
+
+    def on_location(self, link, message):
+        """Store a location shared by a connected peer (opt-in at the sender)."""
+        station_id = message.get("station_id", "")
+        if not station_id or station_id != link.remote_id:
+            return  # a link may only speak for its own station
+        latitude = float(message["latitude"])
+        longitude = float(message["longitude"])
+        self._shared[station_id] = {
+            "id": station_id,
+            "name": str(message.get("name") or link.remote_name or station_id)[:32],
+            "latitude": latitude,
+            "longitude": longitude,
+            "source": "shared",
+            "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+        if self._loop is not None:
+            self._event("MAP", "Location shared by %s" % (self._shared[station_id]["name"],))
+        self._refresh()
+
+    def _share_enabled(self):
+        with self.store.connect() as db:
+            return bool(self.store.setting(db, "share_location", False))
+
+    def _local_position(self):
+        with self.store.connect() as db:
+            positions = self.store.setting(db, "station_positions", None) or {}
+        return positions.get("local")
+
+    def _send_location(self, peer_id):
+        link = self.links.get(peer_id)
+        if link is None or not self._share_enabled():
+            return
+        position = self._local_position()
+        if not position:
+            return
+        link.send({"type": "LOCATION", "session": link.session,
+                   "station_id": self.station_id, "name": self.station_name,
+                   "latitude": float(position["latitude"]),
+                   "longitude": float(position["longitude"])})
+
+    def publish_location(self):
+        """Send this station's position to every connected peer, if sharing is on."""
+        if not self._share_enabled():
+            return
+        for peer_id in list(self.links):
+            self._send_location(peer_id)
 
     def on_link_closed(self, link):
         """Called from the link's receive loop when it terminates."""

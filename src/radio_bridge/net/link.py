@@ -220,6 +220,15 @@ class Link:
                 self.manager.on_stations(self, message["stations"])
             except Exception:  # pragma: no cover - must never kill the link
                 log.exception("Station list handler failed")
+        elif message["type"] == "LOCATION":
+            if message["seq"] <= self.last_rx_seq:
+                return
+            self.last_rx_seq = message["seq"]
+            self._note_rx()
+            try:
+                self.manager.on_location(self, message)
+            except Exception:  # pragma: no cover - must never kill the link
+                log.exception("Location handler failed")
         elif message["type"] == "ERROR":
             self._note_rx()
             self._fail("error", "%s: %s" % (message["code"], message["reason"]))
