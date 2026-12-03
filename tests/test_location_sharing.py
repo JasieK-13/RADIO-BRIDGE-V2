@@ -87,6 +87,6 @@ def test_peer_list_consent():
     class Stub:
         def __init__(self, peers):
             self.peers = peers
-    stub = Stub({"PR-1": {}, "PR-2": {"share_peers": False}})
-    assert LinkManager._peer_allows_share_peers(stub, "PR-1") is True
+    stub = Stub({"PR-1": {}, "PR-2": {"verified": True}})
+    assert LinkManager._peer_allows_share_peers(stub, "PR-1") is False
     assert LinkManager._peer_allows_share_peers(stub, "PR-2") is False

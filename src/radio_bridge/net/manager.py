@@ -560,6 +560,10 @@ class LinkManager:
                 peer["name"], peer["host"], peer["port"]))
         self._refresh()
 
+    def publish_peers(self):
+        """Re-send the station advertisement after a consent change."""
+        self._advertise()
+
     def _advertise(self):
         """Tell every link which other stations this hub can reach."""
         entries = {}
@@ -1123,9 +1127,13 @@ class LinkManager:
         return positions.get("local")
 
     def _peer_allows_share_peers(self, peer_id):
-        """Per-peer consent for advertising which stations we can reach."""
+        """Per-peer consent for advertising which stations we can reach.
+
+        Off unless the operator enables it for a verified peer: the list
+        reveals who is connected, so it is not sent on trust alone.
+        """
         peer = self.peers.get(peer_id) or {}
-        return peer.get("share_peers", True)
+        return bool(peer.get("verified")) and peer.get("share_peers", False)
 
     def _peer_allows_share(self, peer_id):
         """Location only goes to verified peers, and each can opt out."""
@@ -1235,7 +1243,9 @@ class LinkManager:
                 "fingerprint": peer.get("fingerprint"),
                 "verified": peer.get("verified", False),
                 "share_location": peer.get("share_location", True),
-                "share_peers": peer.get("share_peers", True),
+                "share_peers": peer.get("share_peers", False),
+                "link": "direct" if peer["id"] in self.links else None,
+                "hops": 0 if peer["id"] in self.links else None,
                 "remote_id": peer.get("remote_id") or runtime.get("remote_id"),
                 "auto": peer.get("auto", False),
                 "status": runtime.get("status",
@@ -1267,7 +1277,8 @@ class LinkManager:
         for stations in self._via.values():
             for entry in stations:
                 seen.setdefault(entry["id"], {"id": entry["id"],
-                                              "name": entry.get("name") or entry["id"]})
+                                              "name": entry.get("name") or entry["id"],
+                                              "link": "relayed", "hops": 1})
         return list(seen.values())
 
     # -- persistence and events ------------------------------------------------

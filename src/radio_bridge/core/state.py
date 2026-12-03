@@ -416,6 +416,7 @@ class Gateway:
             db.commit()
             if self.network is not None:
                 self.network.reconfigure()
+                self.network.publish_peers()
             self.receiver = next_rx
             result = self._snapshot(db)
         if publish_location and self.network is not None:

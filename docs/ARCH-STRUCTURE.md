@@ -42,8 +42,9 @@ port auto-selects the next free port when the configured one is busy.
   accepted only from verified peers, per-peer revocable, expires after 900 s.
   The map draws a shaded area with no point marker.
 - **Peer list**: the `STATIONS` advertisement tells connected peers which stations a
-  hub can reach (id + name, no addresses). It is per-peer revocable with
-  `set_peer_share_peers` (default on, because it is how relay paths are discovered).
+  hub can reach (id + name, no addresses). Off by default, only for verified
+  peers, per-peer revocable with `set_peer_share_peers`; a change re-advertises
+  immediately.
 - **Not yet implemented**: multi-hop sharing through a relay, per-field consent,
   and a UI that lists exactly what each peer can see.
 

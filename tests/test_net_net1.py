@@ -606,6 +606,16 @@ def test_hub_advertises_and_relays_between_stations(tmp_path):
             while time.monotonic() < deadline and len(hub.links) < 2:
                 await asyncio.sleep(0.1)
             assert len(hub.links) == 2, "hub did not accept both stations"
+            # Peer-list sharing is consent-gated (issue #23): the hub only
+            # advertises to verified peers, so verify both first.
+            with hub.store.connect() as db:
+                peers = hub.store.setting(db, "net_peers", []) or []
+                for peer in peers:
+                    peer["verified"] = True
+                    peer["share_peers"] = True
+                hub.store.set_setting(db, "net_peers", peers)
+            hub._load_config()
+            hub.publish_peers()
             assert b._observed and b._observed["ip"] == "127.0.0.1", \
                 "dialer did not learn its observed address"
             deadline = time.monotonic() + 10
@@ -1034,3 +1044,21 @@ def test_listener_survives_garbage_and_oversized_frames(tmp_path):
         assert snapshot["transmitter"]["enabled"] is False
     finally:
         a.kill()
+
+def test_presence_survives_a_restart(pair):
+    """Issue #23 acceptance: presence converges and timestamps survive restart."""
+    a, b = pair
+    wait_status(a, _connected, label="connected")
+    first = _peer(a.status())
+    assert first["link"] == "direct" and first["hops"] == 0
+    assert first.get("since"), "connected peer must record since"
+    b.kill()
+    offline = wait_status(a, lambda s: _peer(s).get("status") == "offline"
+                          and _peer(s).get("last_seen_at"),
+                          label="offline with timestamp")
+    assert _peer(offline)["last_seen_at"]
+    b.start()
+    wait_status(a, _connected, label="reconnected")
+    again = _peer(a.status())
+    assert again["link"] == "direct" and again["hops"] == 0
+    assert again.get("since") and again.get("last_seen_at")

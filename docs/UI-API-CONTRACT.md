@@ -24,9 +24,11 @@ Status block additions (GET `/api/v1/status`):
   `{id, name, latitude, longitude, accuracy_m, source:"shared", updated_at}`.
   Entries expire after **900 s** without a refresh and are ignored from unverified peers.
 - `network.peers[]` additions: `share_location` (bool, per peer, default true),
-  `share_peers` (bool, per peer, default true),
+  `share_peers` (bool, per peer, default false, verified peers only),
   `since` (ISO when the link came up), `last_seen_at` (ISO when it dropped),
   `last_seen` (seconds since last traffic while connected).
+- `link` (`direct`/null) and `hops` (0 for a direct link); relayed stations appear
+  under `network.via` with `link: "relayed"`, `hops: 1`.
 - Peer `status` values now include `refused` (pin/version/identity) and `blocked`
   (pinned fingerprint changed on an inbound link).
 
