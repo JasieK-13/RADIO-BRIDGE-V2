@@ -121,6 +121,20 @@ function run(source){
  const moved=api.toastMarkup([{key:"A",name:"Sender",message:{text:"body"},position:{x:10,y:20}}]);check(moved.includes("chat-toast-moved")&&moved.includes('left:10px;top:20px')&&moved.includes("arrow keys"),"dragged popup position and keyboard handle");
  const links=api.normalizePrefs({mapLinks:[{peer:"B",marker:"STN-123"},{peer:"C",marker:"STN-123"},{peer:"B",marker:"A"},{peer:2,marker:"X"}],mapFlash:false,mapFlashColor:"#aabbcc"});
  check(links.mapLinks.length===1&&!links.mapFlash&&links.mapFlashColor==="#aabbcc","bounded validated one-to-one map mappings and flash preference");
+ const outbound={key:"station:A",message:{dir:"tx",to:"p1"}},senderState={...mapState,network:{peers:[{id:"p1",remote_id:"A"}]}};
+ check(JSON.stringify(api.mapMessageEndpoints(senderState,outbound))===JSON.stringify({from:"LOCAL",to:"A"}),"outgoing travels local to peer");
+ check(JSON.stringify(api.mapMessageEndpoints(mapState,entry("A")))===JSON.stringify({from:"A",to:"LOCAL"}),"incoming travels peer to local");
+ const recipientView={station:{id:"A"},stations:[{id:"A",latitude:1,longitude:2},{id:"LOCAL",latitude:0,longitude:0}]};
+ check(JSON.stringify(api.mapMessageEndpoints(recipientView,entry("LOCAL")))===JSON.stringify({from:"LOCAL",to:"A"}),"recipient perspective agrees with sender direction");
+ check(api.mapMessageEndpoints(senderState,{key:"unknown",message:{dir:"tx",to:"missing"}}).from==="LOCAL"&&api.mapMessageEndpoints(senderState,{key:"unknown",message:{dir:"tx",to:"missing"}}).to===null,"unmapped recipient still flashes positioned local sender");
+ check(api.mapMessageEndpoints(mapState,{key:"demo:incoming",message:fakeMessage}).from==="FAKE1"&&api.mapMessageEndpoints(mapState,{key:"demo:incoming",message:fakeMessage}).to==="LOCAL","fake message travels toward local");
+ const sent=[],received=[],tt=api.notificationTracker(),txRecord={id:123,to:"p1",status:"Queued to peer link (test; no receipt)",text:"new",time:"now"};
+ const snapshot=(outbox,messages=[])=>model({station:{id:"LOCAL"},network:state.network,outbox,messages});
+ tt.update(snapshot([{...txRecord,id:122}]),null,x=>received.push(x),x=>sent.push(x));
+ tt.update(snapshot([{...txRecord,id:122},txRecord,{id:124,text:"draft",status:"Local draft — not sent"}],[first]),null,x=>received.push(x),x=>sent.push(x));
+ tt.update(snapshot([txRecord],[first]),null,x=>received.push(x),x=>sent.push(x));
+ check(sent.length===1&&sent[0].message.id===123&&received.length===1&&tt.total()===1,"new queued outgoing and incoming deduped; drafts excluded, outgoing not unread");
+ check(api.normalizePrefs({mapPulse:false}).mapPulse===false&&api.normalizePrefs({}).mapPulse===true,"independent pulse toggle");
  return n;
 }
 if(typeof module!=="undefined"){module.exports=run;if(require.main===module){const fs=require("node:fs"),path=require("node:path");console.log(run(fs.readFileSync(path.join(__dirname,"../src/radio_bridge/web/static/chat.js"),"utf8"))+" chat model assertions passed");}}

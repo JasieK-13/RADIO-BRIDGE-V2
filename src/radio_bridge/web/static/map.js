@@ -20,6 +20,63 @@
   const fmtAccuracy=m=>m==null||!Number.isFinite(m)?"unknown accuracy":(m>=1000?"±"+(m/1000).toFixed(1)+" km":"±"+Math.round(m)+" m");
   const stationById=(state,id)=>(state.stations||[]).find(s=>s.id===id);
   const activity=new Map();
+  const PULSE_MS=900,MAX_PULSES=8,pulses=[];
+  let pulseFrame=null,pulseLayer=null;
+  function pulseProgress(elapsed){return Math.max(0,Math.min(1,elapsed/PULSE_MS));}
+  function directedLink(state,from,to){
+    if(!state||!from||!to||from===to)return null;
+    const link=(state.links||[]).find(l=>((l.from===from&&l.to===to)||(l.from===to&&l.to===from))&&Array.isArray(l.path)&&l.path.length>1);
+    if(!link)return null;
+    return {link,reverse:link.from!==from};
+  }
+  // Distance-proportional motion along the drawn polyline, not a network route.
+  function pointAlong(points,fraction){
+    if(!points.length)return null;
+    const lengths=[];let total=0;
+    for(let i=1;i<points.length;i++){const len=Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]);lengths.push(len);total+=len;}
+    if(!total)return points[0];
+    let left=Math.max(0,Math.min(1,fraction))*total;
+    for(let i=0;i<lengths.length;i++){const len=lengths[i];if(left<=len&&len>0){const k=left/len;return [points[i][0]+(points[i+1][0]-points[i][0])*k,points[i][1]+(points[i+1][1]-points[i][1])*k];}left-=len;}
+    return points[points.length-1];
+  }
+  function removePulse(p){if(p.dot&&pulseLayer)pulseLayer.removeLayer(p.dot);p.dot=null;p.svg?.remove();p.svg=null;}
+  function clearMessagePulses(){
+    if(pulseFrame!==null)window.cancelAnimationFrame?.(pulseFrame);
+    pulseFrame=null;for(const p of pulses)removePulse(p);pulses.length=0;
+  }
+  function paintMessagePulses(){
+    pulseFrame=null;const now=Date.now();
+    for(let i=pulses.length-1;i>=0;i--){
+      const p=pulses[i],age=now-p.start;
+      if(age>=PULSE_MS){removePulse(p);pulses.splice(i,1);continue;}
+      const route=directedLink(lastState,p.from,p.to);
+      if(!LAYERS.links||!LAYERS.stations||!route){removePulse(p);continue;}
+      const fraction=route.reverse?1-pulseProgress(age):pulseProgress(age);
+      if(map&&pulseLayer&&container?.isConnected){
+        p.svg?.remove();p.svg=null;
+        const pts=route.link.path.map(x=>{const q=map.latLngToLayerPoint(x);return [q.x,q.y];});
+        const xy=pointAlong(pts,fraction);if(!xy)continue;
+        const latlng=map.layerPointToLatLng(L.point(xy[0],xy[1]));
+        if(!p.dot){p.dot=L.circleMarker(latlng,{radius:4,className:"rb-message-travel",interactive:false,stroke:true,weight:2,color:"#fff",fillOpacity:1}).addTo(pulseLayer);}
+        else p.dot.setLatLng(latlng);
+        p.dot.bringToFront();
+      }else if(fallbackEl?.isConnected){
+        if(p.dot&&pulseLayer)pulseLayer.removeLayer(p.dot);p.dot=null;
+        const path=[...fallbackEl.querySelectorAll("[data-rb-link-from]")].find(el=>el.dataset.rbLinkFrom===route.link.from&&el.dataset.rbLinkTo===route.link.to);
+        if(!path||!path.getTotalLength){p.svg?.remove();p.svg=null;continue;}
+        const xy=path.getPointAtLength(path.getTotalLength()*fraction),svg=path.ownerSVGElement;
+        if(!p.svg||p.svg.parentNode!==svg){p.svg?.remove();p.svg=document.createElementNS("http://www.w3.org/2000/svg","circle");p.svg.setAttribute("class","rb-message-travel");p.svg.setAttribute("r","4");p.svg.setAttribute("aria-hidden","true");svg.appendChild(p.svg);}
+        p.svg.setAttribute("cx",xy.x);p.svg.setAttribute("cy",xy.y);
+      }else removePulse(p);
+    }
+    if(pulses.length)pulseFrame=window.requestAnimationFrame(paintMessagePulses);
+  }
+  function animateMessageLink(from,to){
+    if(!from||!to||from===to||!LAYERS.links||!LAYERS.stations||!window.requestAnimationFrame||window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches)return;
+    while(pulses.length>=MAX_PULSES)removePulse(pulses.shift());
+    pulses.push({from,to,start:Date.now(),dot:null,svg:null});
+    if(pulseFrame===null)pulseFrame=window.requestAnimationFrame(paintMessagePulses);
+  }
   function flashPhase(elapsed){return elapsed>=0&&elapsed<2400&&Math.floor(elapsed/400)%2===0;}
   function syncMessageFlashes(){
     const now=Date.now();
@@ -181,6 +238,7 @@
     linkLayer=L.layerGroup().addTo(map);
     ringLayer=L.layerGroup().addTo(map);
     gpsLayer=L.layerGroup().addTo(map);
+    pulseLayer=L.layerGroup().addTo(map);
     requestAnimationFrame(()=>{if(map)map.invalidateSize();});
   }
 
@@ -241,6 +299,7 @@
 
   function setLayer(id,value){
     if(Object.prototype.hasOwnProperty.call(LAYERS,id))LAYERS[id]=Boolean(value);
+    if(!LAYERS.links||!LAYERS.stations)clearMessagePulses();
   }
 
   /* Automatic device-location probing. Opt-in only: the checkbox click carries
@@ -311,8 +370,8 @@
       Array.from({length:7},(_,i)=>'<path d="M20 '+(20+i*38)+' H460"/>').join("");
     const rings=pts.map((p,i)=>((LAYERS.rx?'<circle cx="'+X(p.lon)+'" cy="'+Y(p.lat)+'" r="'+(38+i*4)+'" '+appearance.svgPath("rx")+'/>':"")+
       (LAYERS.tx?'<circle cx="'+X(p.lon)+'" cy="'+Y(p.lat)+'" r="'+(22+i*3)+'" '+appearance.svgPath("tx")+'/>':""))).join("");
-    const local=pts[0];
-    const links=LAYERS.links?pts.slice(1).map(p=>'<path d="M'+X(local.lon)+' '+Y(local.lat)+' Q'+((X(local.lon)+X(p.lon))/2)+' '+((Y(local.lat)+Y(p.lat))/2-30)+' '+X(p.lon)+' '+Y(p.lat)+'" '+appearance.svgPath("links")+'/>').join(""):"";
+    const local=pts.find(p=>p.local);
+    const links=LAYERS.links&&local?pts.filter(p=>p!==local).map(p=>'<path data-rb-link-from="'+esc(local.id)+'" data-rb-link-to="'+esc(p.id)+'" d="M'+X(local.lon)+' '+Y(local.lat)+' Q'+((X(local.lon)+X(p.lon))/2)+' '+((Y(local.lat)+Y(p.lat))/2-30)+' '+X(p.lon)+' '+Y(p.lat)+'" '+appearance.svgPath("links")+'/>').join(""):"";
     const gps=LAYERS.gps?trail.map(p=>appearance.svgPoint("gps",X(p.lon),Y(p.lat),0.8)).join(""):"";
     const gpsLine=LAYERS.gps&&LAYERS.trail&&trail.length>1?'<polyline points="'+trail.map(p=>X(p.lon)+","+Y(p.lat)).join(" ")+'" '+appearance.svgPath("trail")+'/>':"";
     const labels=appearance.get("labels");
@@ -427,5 +486,5 @@
     }
   });
 
-  window.RadioMapPreview={render,setLayer,positionForm:formHtml,flashMessageStation,clearMessageFlashes,flashPhase,refreshAppearance(){if(lastState)scheduleAttach();}};
+  window.RadioMapPreview={render,setLayer,positionForm:formHtml,flashMessageStation,clearMessageFlashes,flashPhase,animateMessageLink,clearMessagePulses,pulseProgress,directedLink,pointAlong,refreshAppearance(){if(lastState)scheduleAttach();}};
 })();

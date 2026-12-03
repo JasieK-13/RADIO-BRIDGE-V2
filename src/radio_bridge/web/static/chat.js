@@ -48,12 +48,12 @@
  }
  function notificationTracker(){
    const seen=new Set(),unread=new Map();let initialized=false;
-   function update(groups,reading=null,onArrival=null){
+   function update(groups,reading=null,onArrival=null,onSend=null){
      const present=new Set(),fresh=[];
      for(const [key,g] of groups){
        if(key===LOCAL)continue;
        for(const m of g.records){
-         if(m.dir!=="rx")continue;
+         if(m.dir!=="rx"){if(m.dir==="tx"){present.add(m.key);if(initialized&&!seen.has(m.key))onSend?.({key,name:g.name,message:m});seen.add(m.key);}continue;}
          present.add(m.key);
          if(initialized&&!seen.has(m.key)){
            const entry={key,name:g.name,message:m};onArrival?.(entry);
@@ -89,13 +89,14 @@
    const rgb=(validColour(value)?value:"#315b89").slice(1).match(/../g).map(v=>parseInt(v,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
    const l=.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];return l>.179?"#000000":"#ffffff";
  }
- const defaults=()=>({...colourDefaults,style:"classic",position:"top-right",duration:"8",preview:"full",sound:"off",badge:"count",sendKey:"enter",quickLimit:"12",tabCount:false,mapFlash:true,mapLinks:[]});
+ const defaults=()=>({...colourDefaults,style:"classic",position:"top-right",duration:"8",preview:"full",sound:"off",badge:"count",sendKey:"enter",quickLimit:"12",tabCount:false,mapFlash:true,mapPulse:true,mapLinks:[]});
  function normalizePrefs(raw){
    const p=defaults();
    for(const [key,values] of Object.entries(options))if(values.some(([v])=>v===raw?.[key]))p[key]=raw[key];
    if(typeof raw?.tabCount==="boolean")p.tabCount=raw.tabCount;
    for(const key of Object.keys(colourDefaults))if(validColour(raw?.[key]))p[key]=raw[key].toLowerCase();
    if(typeof raw?.mapFlash==="boolean")p.mapFlash=raw.mapFlash;
+   if(typeof raw?.mapPulse==="boolean")p.mapPulse=raw.mapPulse;
    const validId=v=>typeof v==="string"&&v.length>0&&v.length<=128;
    if(Array.isArray(raw?.mapLinks))for(const l of raw.mapLinks.slice(0,50)){
      if(validId(l?.peer)&&validId(l?.marker)&&!p.mapLinks.some(x=>x.peer===l.peer||x.marker===l.marker))p.mapLinks.push({peer:l.peer,marker:l.marker});
@@ -136,6 +137,26 @@
    if(exact)return exact.id;
    return positionedStation(s,links.find(x=>x.peer===peer)?.marker)?.id||null;
  }
+ function mapMessageEndpoints(s,entry,links=[]){
+   const local=s.station?.id;
+   const localMarker=(s.stations||[]).find(x=>x.id===local&&Number.isFinite(x.latitude)&&Number.isFinite(x.longitude));
+   if(entry.message.dir==="tx"){
+     const destination=entry.message.to;
+     const peer=(s.network?.peers||[]).find(p=>p.id===destination);
+     const id=peer?peer.remote_id:destination;
+     const remote=id?mapSender(s,{key:"station:"+id,message:{from_id:id}},links):null;
+     return {from:localMarker?.id||null,to:remote};
+   }
+   return {from:mapSender(s,entry,links),to:localMarker?.id||null};
+ }
+ function showMapMessage(s,entry){
+   // Rendering is best effort, never a dependency of receipt/queue processing.
+   try{
+     const {from,to}=mapMessageEndpoints(s,entry,prefs.mapLinks),view=window.RadioMapPreview;
+     if(from&&prefs.mapFlash)view?.flashMessageStation?.(from);
+     if(from&&to&&from!==to&&prefs.mapPulse)view?.animateMessageLink?.(from,to);
+   }catch(err){console.warn("Map message activity unavailable",err);}
+ }
  function mapLinksHtml(){
    const s=state;if(!s)return '<small>Waiting for station list.</small>';
    const markers=(s.stations||[]).filter(x=>positionedStation(s,x.id)),peers=[...model(s).values()].filter(g=>g.key.startsWith("station:"));
@@ -145,7 +166,7 @@
    }).join("");
  }
  function settingsHtml(){
-   return '<div id="rb-chat-preferences"><fieldset class="ui-preferences chat-pref-grid"><legend>Incoming message notifications</legend>'+preferenceSelect("style","Popup style")+preferenceSelect("position","Popup position")+preferenceSelect("duration","Display duration")+preferenceSelect("preview","Notification privacy")+preferenceSelect("sound","Notification sound")+colourField("popupColor","Popup title colour")+'<small>Future priority colours: normal, high and urgent; not yet active.</small><div class="actions"><button type="button" data-chat-test-sound>Preview sound</button><button type="button" data-chat-test-incoming>Test incoming message (2s delay)</button></div><small>Sounds use the browser audio output after interaction; muted while PC voice is transmitting or receiving. Popups appear for unread messages, not the conversation currently being read.</small></fieldset><fieldset class="ui-preferences chat-pref-grid"><legend>Messages</legend>'+preferenceSelect("badge","Unread indicator")+colourField("badgeColor","Unread indicator colour")+preferenceSelect("quickLimit","Quick Chat history")+preferenceSelect("sendKey","Message Centre send shortcut")+'<label class="auto-row"><input type="checkbox" data-chat-pref="tabCount"'+(prefs.tabCount?' checked':'')+'> Show unread count in browser tab title</label><div class="actions"><button type="button" data-chat-reset-prefs>Reset message settings</button></div><small id="rb-chat-pref-status" role="status">'+prefStatus()+'</small></fieldset><fieldset class="ui-preferences chat-pref-grid"><legend>Map message activity</legend><label class="auto-row"><input type="checkbox" data-chat-pref="mapFlash"'+(prefs.mapFlash?' checked':'')+'> Flash sender marker three times</label>'+colourField("mapFlashColor","Map flash colour")+'<small>Existing station IDs match automatically. Link manually added map markers below; no new positions are created or shared. Test messages use an existing fake station if available.</small>'+mapLinksHtml()+'</fieldset></div>';
+   return '<div id="rb-chat-preferences"><fieldset class="ui-preferences chat-pref-grid"><legend>Incoming message notifications</legend>'+preferenceSelect("style","Popup style")+preferenceSelect("position","Popup position")+preferenceSelect("duration","Display duration")+preferenceSelect("preview","Notification privacy")+preferenceSelect("sound","Notification sound")+colourField("popupColor","Popup title colour")+'<small>Future priority colours: normal, high and urgent; not yet active.</small><div class="actions"><button type="button" data-chat-test-sound>Preview sound</button><button type="button" data-chat-test-incoming>Test incoming message (2s delay)</button></div><small>Sounds use the browser audio output after interaction; muted while PC voice is transmitting or receiving. Popups appear for unread messages, not the conversation currently being read.</small></fieldset><fieldset class="ui-preferences chat-pref-grid"><legend>Messages</legend>'+preferenceSelect("badge","Unread indicator")+colourField("badgeColor","Unread indicator colour")+preferenceSelect("quickLimit","Quick Chat history")+preferenceSelect("sendKey","Message Centre send shortcut")+'<label class="auto-row"><input type="checkbox" data-chat-pref="tabCount"'+(prefs.tabCount?' checked':'')+'> Show unread count in browser tab title</label><div class="actions"><button type="button" data-chat-reset-prefs>Reset message settings</button></div><small id="rb-chat-pref-status" role="status">'+prefStatus()+'</small></fieldset><fieldset class="ui-preferences chat-pref-grid"><legend>Map message activity</legend><label class="auto-row"><input type="checkbox" data-chat-pref="mapFlash"'+(prefs.mapFlash?' checked':'')+'> Flash sender marker three times</label><label class="auto-row"><input type="checkbox" data-chat-pref="mapPulse"'+(prefs.mapPulse?' checked':'')+'> Show directional message pulse on link</label>'+colourField("mapFlashColor","Map activity colour")+'<small>Link pulse lasts 0.9 seconds regardless of distance. Shows queued or received activity, not a delivery receipt.</small>'+'<small>Existing station IDs match automatically. Link manually added map markers below; no new positions are created or shared. Test messages use an existing fake station if available.</small>'+mapLinksHtml()+'</fieldset></div>';
  }
  function syncPrefs(){
    for(const id of ["rb-chat-preferences","rb-window-colours"]){
@@ -167,6 +188,7 @@
    const previous=prefs;prefs=normalizePrefs(raw);savePrefs();applyColours();
    if(previous.position!==prefs.position){for(const t of toasts.values())delete t.position;}
    if(!prefs.mapFlash)window.RadioMapPreview?.clearMessageFlashes?.();
+   if(!prefs.mapPulse)window.RadioMapPreview?.clearMessagePulses?.();
    if(prefs.style==="off"){for(const key of toasts.keys())dropToast(key);}
    else if(previous.duration!==prefs.duration){for(const [key,t] of toasts){if(t.timer!==null)window.clearTimeout(t.timer);t.timer=toastTimer(key);}}
    syncPrefs();paintToasts();paint();
@@ -283,10 +305,7 @@
    state=s;groups=withDemo(model(s),demoHistory);
    if(!groups.has(selected))selected=ALL;
    if(!groups.has(quick))quick=ALL;
-   showToasts(notifications.update(groups,readingKey(),entry=>{
-     if(!prefs.mapFlash)return;
-     const id=mapSender(s,entry,prefs.mapLinks);if(id)window.RadioMapPreview?.flashMessageStation?.(id);
-   }));
+   showToasts(notifications.update(groups,readingKey(),entry=>showMapMessage(s,entry),entry=>showMapMessage(s,entry)));
    paint();
  }
  function select(k){if(!groups.has(k))return;selected=k;read(k);error="";paint(true);}
@@ -398,5 +417,5 @@
  document.addEventListener("visibilitychange",readActive);
  document.addEventListener("focusin",readActive);
  window.addEventListener?.("focus",readActive);
- window.RadioChat={model,quickHistory,notificationTracker,toastMarkup,badgeMarkup,demoMessage,withDemo,settingsHtml,windowColoursHtml,contrastColour,normalizePrefs,setPrefs,clampToastPosition,chooseDemoStation,mapSender,update,paint,select,syncRelay,setPreviewHidden(value){previewHidden=value;}};
+ window.RadioChat={model,quickHistory,notificationTracker,toastMarkup,badgeMarkup,demoMessage,withDemo,settingsHtml,windowColoursHtml,contrastColour,normalizePrefs,setPrefs,clampToastPosition,chooseDemoStation,mapSender,mapMessageEndpoints,update,paint,select,syncRelay,setPreviewHidden(value){previewHidden=value;}};
 })();
