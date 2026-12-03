@@ -93,6 +93,18 @@ function run(source){
  new Function("window","document",source)(sw,sd);sw.RadioChat.setPrefs(normalized);
  const rw={localStorage:sw.localStorage};new Function("window","document",source)(rw,sd);
  check(rw.RadioChat.settingsHtml().includes('value="banner" selected')&&rw.RadioChat.settingsHtml().includes('value="bottom-center" selected'),"settings survive browser reload");
+ const palette=window.RadioChat.normalizePrefs({position:"center",popupColor:"#FaE010",badgeColor:"#101010",colour_messages:"#aabbcc",colour_header:"red"});
+ check(palette.position==="center"&&palette.popupColor==="#fae010"&&palette.badgeColor==="#101010"&&palette.colour_messages==="#aabbcc"&&palette.colour_header==="","centre and custom colour normalization");
+ check(window.RadioChat.normalizePrefs({popupColor:"url(evil)",colour_tools:"#abc",badgeColor:"#1234567"}).popupColor==="#176b67"&&window.RadioChat.normalizePrefs({colour_tools:"#abc"}).colour_tools==="","reject invalid CSS values");
+ check(window.RadioChat.contrastColour("#ffffff")==="#000000"&&window.RadioChat.contrastColour("#000000")==="#ffffff"&&window.RadioChat.contrastColour("#176b67")==="#ffffff","automatic contrasting text");
+ check(window.RadioChat.settingsHtml().includes("Centre of screen")&&window.RadioChat.settingsHtml().includes("Popup title colour")&&window.RadioChat.settingsHtml().includes("Unread indicator colour"),"popup controls rendered");
+ check(window.RadioChat.windowColoursHtml().includes("Application header")&&window.RadioChat.windowColoursHtml().includes("Server / Peers")&&window.RadioChat.windowColoursHtml().includes("Reset all window colours"),"individual window colour controls");
+ const properties={},cs={setProperty(k,v){properties[k]=v},removeProperty(k){delete properties[k]}},cd={...sd,documentElement:{style:cs,dataset:{theme:"dark"}}};
+ const cw={localStorage:sw.localStorage};new Function("window","document",source)(cw,cd);cw.RadioChat.setPrefs(palette);
+ check(properties["--rb-popup-color"]==="#fae010"&&properties["--rb-popup-color-fg"]==="#000000"&&properties["--rb-title-messages"]==="#aabbcc"&&!properties["--rb-title-header"],"live CSS variables with contrast and default fallback");
+ const reload={localStorage:sw.localStorage};new Function("window","document",source)(reload,cd);
+ check(reload.RadioChat.settingsHtml().includes('value="center" selected')&&reload.RadioChat.windowColoursHtml().includes('value="#aabbcc"'),"centre and colour settings persist");
+ reload.RadioChat.setPrefs({});check(!properties["--rb-title-messages"]&&properties["--rb-popup-color"]==="#176b67","reset restores theme defaults");
  return n;
 }
 if(typeof module!=="undefined"){module.exports=run;if(require.main===module){const fs=require("node:fs"),path=require("node:path");console.log(run(fs.readFileSync(path.join(__dirname,"../src/radio_bridge/web/static/chat.js"),"utf8"))+" chat model assertions passed");}}

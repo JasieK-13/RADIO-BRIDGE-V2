@@ -72,7 +72,7 @@
  const prefKey="radio-bridge.chat.preferences.v1";
  const options={
    style:[["classic","Classic popup"],["compact","Compact notification"],["banner","Wide banner"],["off","Off (no popup)"]],
-   position:[["top-right","Top right"],["top-center","Top centre"],["top-left","Top left"],["bottom-right","Bottom right"],["bottom-center","Bottom centre"],["bottom-left","Bottom left"]],
+   position:[["top-right","Top right"],["top-center","Top centre"],["top-left","Top left"],["center","Centre of screen"],["bottom-right","Bottom right"],["bottom-center","Bottom centre"],["bottom-left","Bottom left"]],
    duration:[["3","3 seconds"],["5","5 seconds"],["8","8 seconds"],["15","15 seconds"],["30","30 seconds"],["0","Until dismissed"]],
    preview:[["full","Sender and message"],["sender","Sender only"],["private","New message only"]],
    sound:[["off","Silent"],["chime","Soft chime"],["beep","Short beep"]],
@@ -80,31 +80,63 @@
    sendKey:[["enter","Enter sends; Shift+Enter new line"],["ctrl","Ctrl+Enter sends; Enter new line"]],
    quickLimit:[["6","6 messages"],["12","12 messages"],["20","20 messages"]]
  };
- const defaults=()=>({style:"classic",position:"top-right",duration:"8",preview:"full",sound:"off",badge:"count",sendKey:"enter",quickLimit:"12",tabCount:false});
+ const windowColours=[["header","Application header"],["tools","Tools"],["messages","Message Centre"],["commands","Commands"],["peers","Server / Peers"],["settings","Settings"]];
+ const colourDefaults={popupColor:"#176b67",badgeColor:"#b52d36",...Object.fromEntries(windowColours.map(([id])=>["colour_"+id,""]))};
+ const validColour=v=>typeof v==="string"&&/^#[0-9a-f]{6}$/i.test(v);
+ function contrastColour(value){
+   const rgb=(validColour(value)?value:"#315b89").slice(1).match(/../g).map(v=>parseInt(v,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+   const l=.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];return l>.179?"#000000":"#ffffff";
+ }
+ const defaults=()=>({...colourDefaults,style:"classic",position:"top-right",duration:"8",preview:"full",sound:"off",badge:"count",sendKey:"enter",quickLimit:"12",tabCount:false});
  function normalizePrefs(raw){
    const p=defaults();
    for(const [key,values] of Object.entries(options))if(values.some(([v])=>v===raw?.[key]))p[key]=raw[key];
    if(typeof raw?.tabCount==="boolean")p.tabCount=raw.tabCount;
+   for(const key of Object.keys(colourDefaults))if(validColour(raw?.[key]))p[key]=raw[key].toLowerCase();
    return p;
  }
  let prefs=defaults(),prefSaved=true;
  try{prefs=normalizePrefs(JSON.parse(window.localStorage?.getItem(prefKey)||"null"));}catch{prefSaved=false;}
+ function applyColours(){
+   const style=document.documentElement?.style;if(!style)return;
+   function apply(id,value){if(validColour(value)){style.setProperty("--rb-"+id,value);style.setProperty("--rb-"+id+"-fg",contrastColour(value));}else{style.removeProperty("--rb-"+id);style.removeProperty("--rb-"+id+"-fg");}}
+   apply("popup-color",prefs.popupColor);apply("badge-color",prefs.badgeColor);
+   for(const [id] of windowColours)apply("title-"+id,prefs["colour_"+id]);
+ }
+ applyColours();
  const baseTitle=document.title||"Radio Bridge V2";
  function prefStatus(){return prefSaved?"Saved in this browser.":"Browser storage unavailable — session only.";}
  function savePrefs(){try{if(!window.localStorage)throw Error("No storage");window.localStorage.setItem(prefKey,JSON.stringify(prefs));prefSaved=true;}catch{prefSaved=false;}}
  function preferenceSelect(key,label){
    return '<label for="rb-msg-'+key+'">'+label+'</label><select id="rb-msg-'+key+'" data-chat-pref="'+key+'">'+options[key].map(([v,t])=>'<option value="'+v+'"'+(prefs[key]===v?' selected':'')+'>'+t+'</option>').join("")+'</select>';
  }
+ function colourField(key,label){
+   const v=prefs[key],fallback=key.startsWith("colour_")?(document.documentElement?.dataset?.theme==="dark"?"#234b75":"#315b89"):colourDefaults[key];
+   return '<div class="chat-colour-row"><label for="rb-msg-'+key+'">'+label+'</label><input type="color" id="rb-msg-'+key+'" data-chat-pref="'+key+'" value="'+(v||fallback)+'"><span class="chat-colour-value" data-chat-colour-value="'+key+'">'+(v||"Theme default")+'</span><button type="button" data-chat-reset-colour="'+key+'">Default</button></div>';
+ }
+ function windowColoursHtml(){
+   return '<fieldset id="rb-window-colours" class="ui-preferences"><legend>Window title-bar colours</legend><small>Choose colours independently. Text contrast adjusts automatically. Default follows the selected application theme.</small>'+windowColours.map(([id,label])=>colourField("colour_"+id,label)).join("")+'<div class="actions"><button type="button" data-chat-reset-window-colours>Reset all window colours</button></div><small id="rb-window-colour-status" role="status">'+prefStatus()+'</small></fieldset>';
+ }
  function settingsHtml(){
-   return '<div id="rb-chat-preferences"><fieldset class="ui-preferences chat-pref-grid"><legend>Incoming message notifications</legend>'+preferenceSelect("style","Popup style")+preferenceSelect("position","Popup position")+preferenceSelect("duration","Display duration")+preferenceSelect("preview","Notification privacy")+preferenceSelect("sound","Notification sound")+'<div class="actions"><button type="button" data-chat-test-sound>Preview sound</button><button type="button" data-chat-test-incoming>Test incoming message (2s delay)</button></div><small>Sounds use the browser audio output after interaction; muted while PC voice is transmitting or receiving. Popups appear for unread messages, not the conversation currently being read.</small></fieldset><fieldset class="ui-preferences chat-pref-grid"><legend>Messages</legend>'+preferenceSelect("badge","Unread indicator")+preferenceSelect("quickLimit","Quick Chat history")+preferenceSelect("sendKey","Message Centre send shortcut")+'<label class="auto-row"><input type="checkbox" data-chat-pref="tabCount"'+(prefs.tabCount?' checked':'')+'> Show unread count in browser tab title</label><div class="actions"><button type="button" data-chat-reset-prefs>Reset message settings</button></div><small id="rb-chat-pref-status" role="status">'+prefStatus()+'</small></fieldset></div>';
+   return '<div id="rb-chat-preferences"><fieldset class="ui-preferences chat-pref-grid"><legend>Incoming message notifications</legend>'+preferenceSelect("style","Popup style")+preferenceSelect("position","Popup position")+preferenceSelect("duration","Display duration")+preferenceSelect("preview","Notification privacy")+preferenceSelect("sound","Notification sound")+colourField("popupColor","Popup title colour")+'<small>Future priority colours: normal, high and urgent; not yet active.</small><div class="actions"><button type="button" data-chat-test-sound>Preview sound</button><button type="button" data-chat-test-incoming>Test incoming message (2s delay)</button></div><small>Sounds use the browser audio output after interaction; muted while PC voice is transmitting or receiving. Popups appear for unread messages, not the conversation currently being read.</small></fieldset><fieldset class="ui-preferences chat-pref-grid"><legend>Messages</legend>'+preferenceSelect("badge","Unread indicator")+colourField("badgeColor","Unread indicator colour")+preferenceSelect("quickLimit","Quick Chat history")+preferenceSelect("sendKey","Message Centre send shortcut")+'<label class="auto-row"><input type="checkbox" data-chat-pref="tabCount"'+(prefs.tabCount?' checked':'')+'> Show unread count in browser tab title</label><div class="actions"><button type="button" data-chat-reset-prefs>Reset message settings</button></div><small id="rb-chat-pref-status" role="status">'+prefStatus()+'</small></fieldset></div>';
  }
  function syncPrefs(){
-   const root=document.getElementById("rb-chat-preferences");if(!root)return;
-   for(const e of root.querySelectorAll("[data-chat-pref]")){const v=prefs[e.dataset.chatPref];if(e.type==="checkbox")e.checked=v;else if(e.value!==v)e.value=v;}
-   const status=root.querySelector("#rb-chat-pref-status");if(status)status.textContent=prefStatus();
+   for(const id of ["rb-chat-preferences","rb-window-colours"]){
+     const root=document.getElementById(id);if(!root)continue;
+     for(const e of root.querySelectorAll("[data-chat-pref]")){
+       const key=e.dataset.chatPref,v=prefs[key];
+       if(e.type==="checkbox")e.checked=v;
+       else if(e.type==="color"){
+         const fallback=document.documentElement?.dataset?.theme==="dark"?"#234b75":"#315b89";
+         if(document.activeElement!==e&&e.value!==(v||fallback))e.value=v||fallback;
+         const label=root.querySelector('[data-chat-colour-value="'+key+'"]');if(label)label.textContent=v||"Theme default";
+       }else if(e.value!==v)e.value=v;
+     }
+     const status=root.querySelector(id==="rb-chat-preferences"?"#rb-chat-pref-status":"#rb-window-colour-status");if(status)status.textContent=prefStatus();
+   }
  }
  function setPrefs(raw){
-   const previous=prefs;prefs=normalizePrefs(raw);savePrefs();
+   const previous=prefs;prefs=normalizePrefs(raw);savePrefs();applyColours();
    if(prefs.style==="off"){for(const key of toasts.keys())dropToast(key);}
    else if(previous.duration!==prefs.duration){for(const [key,t] of toasts){if(t.timer!==null)window.clearTimeout(t.timer);t.timer=toastTimer(key);}}
    syncPrefs();paintToasts();paint();
@@ -288,7 +320,9 @@
  }
  document.addEventListener("click",e=>{
    unlockSound();
-   if(e.target.closest?.("[data-chat-reset-prefs]")){setPrefs(defaults());return;}
+   if(e.target.closest?.("[data-chat-reset-prefs]")){setPrefs({...defaults(),...Object.fromEntries(windowColours.map(([id])=>["colour_"+id,prefs["colour_"+id]]))});return;}
+   if(e.target.closest?.("[data-chat-reset-window-colours]")){setPrefs({...prefs,...Object.fromEntries(windowColours.map(([id])=>["colour_"+id,""]))});return;}
+   const resetColour=e.target.closest?.("[data-chat-reset-colour]");if(resetColour){const key=resetColour.dataset.chatResetColour;if(Object.hasOwn(colourDefaults,key))setPrefs({...prefs,[key]:colourDefaults[key]});return;}
    if(e.target.closest?.("[data-chat-test-sound]")){if(soundContext?.state==="suspended")soundContext.resume().then(playSound).catch(()=>{});else playSound();return;}
    if(e.target.closest?.("[data-chat-test-incoming]")){scheduleDemo();return;}
    const dismiss=e.target.closest?.("[data-chat-toast-dismiss]");if(dismiss){if(dropToast(dismiss.dataset.chatToastDismiss))paintToasts();return;}
@@ -304,5 +338,5 @@
  document.addEventListener("visibilitychange",readActive);
  document.addEventListener("focusin",readActive);
  window.addEventListener?.("focus",readActive);
- window.RadioChat={model,quickHistory,notificationTracker,toastMarkup,badgeMarkup,demoMessage,withDemo,settingsHtml,normalizePrefs,setPrefs,update,paint,select,syncRelay,setPreviewHidden(value){previewHidden=value;}};
+ window.RadioChat={model,quickHistory,notificationTracker,toastMarkup,badgeMarkup,demoMessage,withDemo,settingsHtml,windowColoursHtml,contrastColour,normalizePrefs,setPrefs,update,paint,select,syncRelay,setPreviewHidden(value){previewHidden=value;}};
 })();
