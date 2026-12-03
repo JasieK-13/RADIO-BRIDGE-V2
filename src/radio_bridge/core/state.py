@@ -95,7 +95,7 @@ class Gateway:
             "station": {"id": self.store.setting(db, "station_id", ""), "name": name},
             "mode": "simulation", "settings": {"stationName": name,
                                               "locationSharing": bool(self.store.setting(db, "share_location", False)),
-                                              "shareAccuracyM": int(self.store.setting(db, "share_location_accuracy_m", 500)),
+                                              "shareAccuracyM": int(self.store.setting(db, "share_location_accuracy_m", 10000)),
                                               "autoLocation": self.store.setting(db, "auto_location", dict(DEFAULT_AUTO_LOCATION))},
             "receiver": {"state": self.receiver, "backend": "Mock RTL-SDR"},
             "transmitter": {"state": "Disabled", "enabled": False},

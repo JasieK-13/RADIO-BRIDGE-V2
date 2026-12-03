@@ -1061,11 +1061,11 @@ class LinkManager:
     def _share_accuracy(self):
         """Coarsening radius for shared positions, in metres (privacy)."""
         with self.store.connect() as db:
-            value = self.store.setting(db, "share_location_accuracy_m", 500)
+            value = self.store.setting(db, "share_location_accuracy_m", 10000)
         try:
             metres = int(value)
         except (TypeError, ValueError):
-            return 500
+            return 10000
         return max(10, min(100000, metres))
 
     def _local_position(self):
