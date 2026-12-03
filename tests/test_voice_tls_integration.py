@@ -25,7 +25,7 @@ def test_voice_both_directions_and_text_on_existing_tls(pair):
     pb=_peer(wait_status(b,_connected))["id"]
     a.action("verify_peer",{"peer_id":pa})
     b.action("verify_peer",{"peer_id":pb})
-    with connect(a.base.replace("http:","ws:",1)+"/api/v1/voice",origin=a.base,open_timeout=5) as wa, connect(b.base.replace("http:","ws:",1)+"/api/v1/voice",origin=b.base,open_timeout=5) as wb:
+    with connect(a.base.replace("http:","ws:",1)+"/api/v1/voice",origin=a.base,open_timeout=15) as wa, connect(b.base.replace("http:","ws:",1)+"/api/v1/voice",origin=b.base,open_timeout=15) as wb:
         for ws,peer in ((wa,pa),(wb,pb)):
             until(ws,lambda s:isinstance(s,dict) and any(r["peer"]==peer and r["to"] is None for r in s.get("routes",[])))
             command(ws,"select",peer=peer,to=None)

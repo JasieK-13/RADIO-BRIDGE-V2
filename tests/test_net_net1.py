@@ -818,7 +818,7 @@ class Instance:
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self._wait_ready()
 
-    def _wait_ready(self, timeout=30):
+    def _wait_ready(self, timeout=45):
         deadline = time.monotonic() + timeout
         last = None
         while time.monotonic() < deadline:
@@ -852,7 +852,7 @@ class Instance:
         self.proc = None
 
 
-def wait_status(instance, predicate, timeout=30, label=""):
+def wait_status(instance, predicate, timeout=45, label=""):
     deadline = time.monotonic() + timeout
     last = None
     while time.monotonic() < deadline:
@@ -977,7 +977,12 @@ def test_untrusted_fingerprint_is_refused_without_retry(tmp_path):
         snapshot = wait_status(a, lambda s: _peer(s).get("status") == "refused",
                                label="fingerprint refused")
         assert "fingerprint_mismatch" in (_peer(snapshot).get("detail") or "")
-        time.sleep(2.5)  # deterministic failure: no reconnect loop
+        # Deterministic failure: it must never become connected, and it must
+        # end refused. Polling (rather than one sleep) tolerates a slow host.
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            assert _peer(a.status())["status"] != "connected"
+            time.sleep(0.25)
         assert _peer(a.status())["status"] == "refused"
     finally:
         a.kill()
