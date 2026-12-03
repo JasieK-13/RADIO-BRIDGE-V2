@@ -1,7 +1,7 @@
 /* Presentation only. Existing provider is the only sender. No broadcast fan-out. */
 (function(){
  "use strict";
- const ALL="all",LOCAL="local",UNKNOWN="unknown";
+ const ALL="all",LOCAL="local",UNKNOWN="unknown",DEMO="demo:incoming";
  const station=id=>"station:"+id, configured=id=>"peer:"+id;
  const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const isIncoming=m=>m.transport==="peer (test)"||m.transport==="peer relay (test)";
@@ -37,6 +37,14 @@
  }
  // Read/unread is deliberately local to the current page session. No receipt or
  // protocol changes; initial retained history never produces new-message alerts.
+ // Deliberately separate synthetic test history from real peer records and routes.
+ function demoMessage(sequence,time){
+   return {id:"demo-incoming-"+sequence,key:"demo-incoming-"+sequence,dir:"rx",from:"Test station (simulation)",text:"Test incoming message #"+sequence,time,transport:"Local notification test — not received over IP"};
+ }
+ function withDemo(groups,records){
+   if(records.length)groups.set(DEMO,{key:DEMO,name:"Test station (simulation)",route:null,online:false,records:[...records]});
+   return groups;
+ }
  function notificationTracker(){
    const seen=new Set(),unread=new Map();let initialized=false;
    function update(groups,reading=null){
@@ -99,6 +107,16 @@
  let previewHidden=new Set();
  const previewKey=r=>JSON.stringify([r.id,r.time,r.kind,r.from,r.radio,r.text,r.latitude,r.longitude]);
  let state=null,groups=new Map(),selected=ALL,quick=ALL,search="",error="";
+ const demoHistory=[];let demoSequence=0,demoPending=false;
+ function scheduleDemo(){
+   if(!state||demoPending)return;
+   demoPending=true;paint();
+   window.setTimeout(()=>{
+     demoPending=false;demoHistory.push(demoMessage(++demoSequence,new Date().toISOString()));
+     if(demoHistory.length>20)demoHistory.shift();
+     update(state);
+   },2000);
+ }
  function syncRelay(){const original=document.getElementById("voice-relay"),proxy=document.getElementById("voice-relay-proxy");if(original&&proxy){proxy.checked=original.checked;proxy.disabled=original.disabled;}}
  const get=k=>groups.get(k)||{key:k,name:"Unavailable station",records:[],route:null,online:false};
  function readingKey(){
@@ -112,7 +130,7 @@
  function read(k){const changed=notifications.read(k);if(dropToast(k))paintToasts();return changed;}
  function readActive(){const k=readingKey();if(k&&read(k))paint();}
  function update(s){
-   state=s;groups=model(s);
+   state=s;groups=withDemo(model(s),demoHistory);
    if(!groups.has(selected))selected=ALL;
    if(!groups.has(quick))quick=ALL;
    showToasts(notifications.update(groups,readingKey()));
@@ -157,10 +175,11 @@
    field.disabled=!g.route;
    btn.disabled=!g.route||pending.has(key)||!val.trim();
    const count=form.querySelector(".chat-count");if(count)count.textContent=val.length+"/500";
-   const note=form.querySelector(".chat-note");if(note)note.textContent=key===ALL?"Broadcast pending":key===LOCAL||key===UNKNOWN?"History only":!g.route?"Offline or route unavailable":pending.has(key)?"Queuing…":"No delivery receipt";
+   const note=form.querySelector(".chat-note");if(note)note.textContent=key===ALL?"Broadcast pending":key===DEMO?"Simulation only — no IP or RF":key===LOCAL||key===UNKNOWN?"History only":!g.route?"Offline or route unavailable":pending.has(key)?"Queuing…":"No delivery receipt";
  }
  function paint(force=false){
    syncRelay();if(!state)return;
+   const demoButton=document.querySelector("[data-chat-test-incoming]");if(demoButton){demoButton.disabled=demoPending;demoButton.textContent=demoPending?"Test message pending (2s delay)…":"Test incoming message (2s delay)";}
    const root=document.getElementById("rb-chat-mount");
    if(root){
      const fresh=!root.querySelector(".chat-sidebar");if(fresh)shell(root);
@@ -168,7 +187,7 @@
      const list=root.querySelector(".chat-stations"),sidebarHtml=sidebar();
      if(list.dataset.html!==sidebarHtml){const pos=list.scrollTop;list.innerHTML=sidebarHtml;list.dataset.html=sidebarHtml;list.scrollTop=pos;}
      const g=get(selected),header=root.querySelector(".chat-header");
-     header.innerHTML='<strong>'+esc(g.name)+'</strong><small>'+esc(selected===ALL?"Network-wide routing pending":selected===LOCAL?"Simulation and local drafts":selected===UNKNOWN?"No reliable station identifier":g.route?(g.route.to?"Connected via existing relay":"Connected · Private IP"):"Offline / route unavailable")+'</small>';
+     header.innerHTML='<strong>'+esc(g.name)+'</strong><small>'+esc(selected===ALL?"Network-wide routing pending":selected===DEMO?"Local notification test · no IP or RF":selected===LOCAL?"Simulation and local drafts":selected===UNKNOWN?"No reliable station identifier":g.route?(g.route.to?"Connected via existing relay":"Connected · Private IP"):"Offline / route unavailable")+'</small>';
      const h=root.querySelector(".chat-history"),html=history(g),near=h.scrollHeight-h.scrollTop-h.clientHeight<50;
      if(h.dataset.key!==selected||h.dataset.html!==html){const old=h.scrollTop,changed=h.dataset.key!==selected;h.innerHTML=html;h.dataset.key=selected;h.dataset.html=html;h.scrollTop=fresh||changed||near?h.scrollHeight:old;}
      const form=root.querySelector("form");syncComposer(form,g,selected,fresh||force);
@@ -178,7 +197,7 @@
    if(q){
      const fresh=!q.querySelector("form");if(fresh)quickShell(q);
      const form=q.querySelector("form"),sel=form.elements.station;
-     const html=[get(ALL),...[...groups.values()].filter(g=>g.key!==ALL&&g.key!==LOCAL&&g.key!==UNKNOWN)].map(g=>'<option value="'+esc(g.key)+'">'+esc(g.key===ALL?"All stations — pending":g.name+(notifications.count(g.key)?" ("+countLabel(notifications.count(g.key))+" unread)":"")+(g.route?"":" (offline)"))+'</option>').join("");
+     const html=[get(ALL),...[...groups.values()].filter(g=>g.key!==ALL&&g.key!==LOCAL&&g.key!==UNKNOWN)].map(g=>'<option value="'+esc(g.key)+'">'+esc(g.key===ALL?"All stations — pending":g.name+(notifications.count(g.key)?" ("+countLabel(notifications.count(g.key))+" unread)":"")+(g.key===DEMO?"":g.route?"":" (offline)"))+'</option>').join("");
      if(sel.dataset.html!==html&&document.activeElement!==sel){sel.innerHTML=html;sel.dataset.html=html;}
      sel.value=quick;
      const g=get(quick),records=quick===ALL?[...groups.values()].filter(g=>g.key!==LOCAL&&g.key!==UNKNOWN&&g.key!==ALL).flatMap(g=>g.records.map(m=>({...m,conversation:g.name}))).sort((a,b)=>String(a.time).localeCompare(String(b.time))):g.records;
@@ -205,6 +224,7 @@
    finally{pending.delete(key);paint(true);}
  }
  document.addEventListener("click",e=>{
+   if(e.target.closest?.("[data-chat-test-incoming]")){scheduleDemo();return;}
    const dismiss=e.target.closest?.("[data-chat-toast-dismiss]");if(dismiss){if(dropToast(dismiss.dataset.chatToastDismiss))paintToasts();return;}
    const open=e.target.closest?.("[data-chat-toast-open]");if(open){openConversation(open.dataset.chatToastOpen);return;}
    const b=e.target.closest?.("[data-chat-select]");if(b)select(b.dataset.chatSelect);
@@ -218,5 +238,5 @@
  document.addEventListener("visibilitychange",readActive);
  document.addEventListener("focusin",readActive);
  window.addEventListener?.("focus",readActive);
- window.RadioChat={model,quickHistory,notificationTracker,toastMarkup,badgeMarkup,update,paint,select,syncRelay,setPreviewHidden(value){previewHidden=value;}};
+ window.RadioChat={model,quickHistory,notificationTracker,toastMarkup,badgeMarkup,demoMessage,withDemo,update,paint,select,syncRelay,setPreviewHidden(value){previewHidden=value;}};
 })();

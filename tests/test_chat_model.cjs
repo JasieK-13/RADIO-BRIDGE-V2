@@ -48,6 +48,30 @@ function run(source){
  check(toast.includes("&lt;Sender&gt;")&&toast.includes("&lt;img")&&!toast.includes("<img")&&toast.includes("&quot;"),"toast escapes sender, body, route");
  check(toast.includes("data-chat-toast-open")&&toast.includes("data-chat-toast-dismiss"),"open and dismiss controls");
  check(window.RadioChat.badgeMarkup(0)===""&&window.RadioChat.badgeMarkup(1).includes(">1<")&&window.RadioChat.badgeMarkup(101).includes("99+"),"zero hidden and bounded badge");
+ const demo=window.RadioChat.demoMessage(1,"2026-12-01T10:02:00Z"),demo2=window.RadioChat.demoMessage(2,"2026-12-01T10:02:00Z");
+ const real=snap([first]),simulation=window.RadioChat.withDemo(real,[demo, demo2]);
+ check(simulation.get("demo:incoming").route===null&&!simulation.get("demo:incoming").online,"test conversation never has a live route");
+ check(demo.key!==demo2.key&&demo.transport.includes("not received over IP"),"distinct and labelled test records");
+ const dt=window.RadioChat.notificationTracker();dt.update(snap([first]));
+ check(dt.update(simulation).length===2&&dt.count("demo:incoming")===2,"test uses actual unread tracker");
+ check(dt.update(window.RadioChat.withDemo(snap([first]),[demo,demo2])).length===0,"test history survives polling without repeated alert");
+ check(dt.read("demo:incoming")&&dt.total()===0,"test conversation clears badge");
+ // Exercise real click listener and scheduler with a minimal document and fake clock.
+ const listeners={},timers=[],win={setTimeout(fn,ms){timers.push({fn,ms});return timers.length;},clearTimeout(){}};
+ const button={dataset:{},classList:{add(){}},setAttribute(){}},host={innerHTML:"",setAttribute(){}};
+ let appended=false;
+ const dom={addEventListener(name,fn){listeners[name]=fn;},getElementById(id){return id==="rb-message-toasts"&&appended?host:null;},querySelector(sel){return sel.includes("data-open")?button:null;},createElement(){return host;},body:{append(){appended=true;}}};
+ new Function("window","document",source)(win,dom);
+ win.RadioChat.update({messages:[],outbox:[]});
+ const click={target:{closest(sel){return sel==="[data-chat-test-incoming]"?{}:null;}}};
+ listeners.click(click);listeners.click(click);
+ check(timers.length===1&&timers[0].ms===2000&&!appended,"single delayed test, no immediate popup");
+ timers[0].fn();
+ check(appended&&host.innerHTML.includes("Test station (simulation)")&&button.innerHTML.includes(">1<"),"delayed test opens popup and increments badge");
+ win.RadioChat.update({messages:[],outbox:[]});
+ check(button.innerHTML.includes(">1<"),"poll preserves synthetic unread");
+ win.RadioChat.select("demo:incoming");
+ check(!button.innerHTML.includes("chat-notify-count")&&host.innerHTML==="","read clears synthetic notification");
  return n;
 }
 if(typeof module!=="undefined"){module.exports=run;if(require.main===module){const fs=require("node:fs"),path=require("node:path");console.log(run(fs.readFileSync(path.join(__dirname,"../src/radio_bridge/web/static/chat.js"),"utf8"))+" chat model assertions passed");}}
