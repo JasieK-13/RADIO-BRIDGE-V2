@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-03 — Packet sync: pin-conflict refusal and durable presence (#23)
+- Inbound links presenting a different certificate for a peer with a pinned station id are refused (`pin_conflict`) instead of being adopted as a new peer; the existing peer is marked `blocked` and an event is logged. The outbound path already refused a pin mismatch.
+- Peer records now persist `since` (link established) and `last_seen_at` (link closed), and `/api/v1/status` exposes them, so presence survives a restart.
+- Opt-in sharing of peer lists/location is separate; this slice is identities and presence only.
+- Tests: 101 passed, including the new `tests/test_packet_sync.py`.
+
 ## 2026-12-01 — Password gate for the download page (CR-20261201-download-password)
 - Port 5544 is now served by `packaging/lan-download-server.py` on the host instead of the `rb-download` container: Docker's published ports rewrite the client address to the bridge gateway, so the LAN/WAN distinction would be lost inside a container.
 - HTTP Basic is required only for clients outside loopback/LAN/link-local/Tailscale; the trusted ranges can be replaced with `--trusted-cidr`, and `--no-auth` turns the gate off. The password comes from `--password` or `RADIO_BRIDGE_DOWNLOAD_PASSWORD`, otherwise one is generated per run and printed.
