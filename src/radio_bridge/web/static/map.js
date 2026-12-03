@@ -292,6 +292,7 @@
     const stations=(state.stations||[]).filter(s=>typeof s.latitude==="number"&&typeof s.longitude==="number");
     const links=state.links||[],positions=state.positions||[];
     if(LAYERS.stations)stations.forEach(s=>{
+      if(s.source==="shared")return;  // shared stations are drawn as an area, never a point
       const isFake=s.source==="fake";
       const tooltip=esc(s.name)+" · "+fmt(s.latitude,4)+", "+fmt(s.longitude,4)+
         " ("+esc(isFake?"fake test station":s.source)+(s.accuracy_m!=null?" · "+fmtAccuracy(s.accuracy_m):"")+
@@ -319,8 +320,15 @@
       if(s.accuracy_m==null||!(s.accuracy_m>0))return;
       const radius=Number(s.accuracy_m);
       const label=radius>=1000?(radius/1000).toFixed(1)+" km":Math.round(radius)+" m";
-      ringLayer.addLayer(L.circle([s.latitude,s.longitude],{radius,color:"#7fa6c8",weight:1,opacity:0.45,fillColor:"#7fa6c8",fillOpacity:0.07})
-        .bindTooltip("Shared accuracy ±"+label));
+      if(s.source==="shared"){
+        const dLat=radius/111320,dLon=dLat/Math.max(0.05,Math.cos(s.latitude*Math.PI/180));
+        ringLayer.addLayer(L.rectangle([[s.latitude-dLat,s.longitude-dLon],[s.latitude+dLat,s.longitude+dLon]],
+          {color:"#7fa6c8",weight:1,opacity:0.5,fillColor:"#7fa6c8",fillOpacity:0.10})
+          .bindTooltip(esc(s.name)+" — shared area ±"+label,"",{sticky:true}));
+      }else{
+        ringLayer.addLayer(L.circle([s.latitude,s.longitude],{radius,color:"#7fa6c8",weight:1,opacity:0.45,fillColor:"#7fa6c8",fillOpacity:0.07})
+          .bindTooltip("Accuracy ±"+label));
+      }
     });
     if(LAYERS.rx||LAYERS.tx)stations.forEach(s=>{
       if(LAYERS.rx)ringLayer.addLayer(L.circle([s.latitude,s.longitude],{radius:30000,...appearance.path("rx")}));
