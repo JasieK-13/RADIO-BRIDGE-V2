@@ -92,8 +92,7 @@ _SCHEMA = {
     "UDP_INFO": {"session": str, "ip": str, "port": int, "token": str},
     "VOICE": {"session": str, "kind": str, "call": str},
     "LOCATION": {"session": str, "station_id": str, "name": str,
-                 "latitude": (int, float), "longitude": (int, float)},
-    "ERROR": {"session": str, "code": str, "reason": str},
+                 "latitude": (int, float), "longitude": (int, float)},    "ERROR": {"session": str, "code": str, "reason": str},
 }
 
 
@@ -138,6 +137,12 @@ def validate(message):
             return "invalid station id"
         if not 1 <= len(message["name"]) <= MAX_NAME_CHARS or not message["name"].isprintable():
             return "invalid station name"
+        accuracy = message.get("accuracy_m")
+        if accuracy is not None:
+            if isinstance(accuracy, bool) or not isinstance(accuracy, (int, float)):
+                return "invalid accuracy"
+            if not 0 <= accuracy <= 100000:
+                return "invalid accuracy"
     if mtype in ("HELLO", "HELLO_ACK"):
         if not message["station_id"].isprintable() or not 1 <= len(message["station_id"]) <= MAX_STATION_ID_CHARS:
             return "invalid station id"

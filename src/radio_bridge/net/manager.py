@@ -12,6 +12,7 @@ import asyncio
 import errno
 import ipaddress
 import logging
+import math
 import os
 import random
 import secrets
@@ -65,6 +66,16 @@ CAPABILITIES = ["control_v1", "peer_text", CAP]
 
 # Auto-add cap for LAN discovery (CR-20261130-lan-autoadd); mirrors state.MAX_PEERS.
 MAX_PEERS = 20
+
+
+def _coarsen_position(latitude, longitude, accuracy_m):
+    """Round a position to a grid of about ``accuracy_m`` metres (privacy)."""
+    step = max(10.0, float(accuracy_m)) / 111320.0
+    latitude = round(latitude / step) * step
+    lon_step = step / max(0.05, math.cos(math.radians(latitude)))
+    longitude = round(longitude / lon_step) * lon_step
+    return (max(-90.0, min(90.0, latitude)),
+            max(-180.0, min(180.0, longitude)))
 
 
 def _port_free(host, port):
@@ -1035,6 +1046,7 @@ class LinkManager:
             "name": str(message.get("name") or link.remote_name or station_id)[:32],
             "latitude": latitude,
             "longitude": longitude,
+            "accuracy_m": float(message.get("accuracy_m", 0) or 0),
             "source": "shared",
             "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
@@ -1045,6 +1057,16 @@ class LinkManager:
     def _share_enabled(self):
         with self.store.connect() as db:
             return bool(self.store.setting(db, "share_location", False))
+
+    def _share_accuracy(self):
+        """Coarsening radius for shared positions, in metres (privacy)."""
+        with self.store.connect() as db:
+            value = self.store.setting(db, "share_location_accuracy_m", 500)
+        try:
+            metres = int(value)
+        except (TypeError, ValueError):
+            return 500
+        return max(10, min(100000, metres))
 
     def _local_position(self):
         with self.store.connect() as db:
@@ -1058,10 +1080,13 @@ class LinkManager:
         position = self._local_position()
         if not position:
             return
+        accuracy = self._share_accuracy()
+        latitude, longitude = _coarsen_position(
+            float(position["latitude"]), float(position["longitude"]), accuracy)
         link.send({"type": "LOCATION", "session": link.session,
                    "station_id": self.station_id, "name": self.station_name,
-                   "latitude": float(position["latitude"]),
-                   "longitude": float(position["longitude"])})
+                   "latitude": latitude, "longitude": longitude,
+                   "accuracy_m": accuracy})
 
     def publish_location(self):
         """Send this station's position to every connected peer, if sharing is on."""

@@ -315,6 +315,13 @@
       if(!Array.isArray(l.path)||l.path.length<2)return;
       const line=L.polyline(l.path,appearance.path("links"));linkLayer.addLayer(line);linkViews.set(routeKey(l.from,l.to),line);
     });
+    if(LAYERS.stations)stations.forEach(s=>{
+      if(s.accuracy_m==null||!(s.accuracy_m>0))return;
+      const radius=Number(s.accuracy_m);
+      const label=radius>=1000?(radius/1000).toFixed(1)+" km":Math.round(radius)+" m";
+      ringLayer.addLayer(L.circle([s.latitude,s.longitude],{radius,color:"#7fa6c8",weight:1,opacity:0.45,fillColor:"#7fa6c8",fillOpacity:0.07})
+        .bindTooltip("Shared accuracy ±"+label));
+    });
     if(LAYERS.rx||LAYERS.tx)stations.forEach(s=>{
       if(LAYERS.rx)ringLayer.addLayer(L.circle([s.latitude,s.longitude],{radius:30000,...appearance.path("rx")}));
       if(LAYERS.tx)ringLayer.addLayer(L.circle([s.latitude,s.longitude],{radius:15000,...appearance.path("tx")}));

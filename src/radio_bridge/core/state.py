@@ -95,6 +95,7 @@ class Gateway:
             "station": {"id": self.store.setting(db, "station_id", ""), "name": name},
             "mode": "simulation", "settings": {"stationName": name,
                                               "locationSharing": bool(self.store.setting(db, "share_location", False)),
+                                              "shareAccuracyM": int(self.store.setting(db, "share_location_accuracy_m", 500)),
                                               "autoLocation": self.store.setting(db, "auto_location", dict(DEFAULT_AUTO_LOCATION))},
             "receiver": {"state": self.receiver, "backend": "Mock RTL-SDR"},
             "transmitter": {"state": "Disabled", "enabled": False},
@@ -174,9 +175,12 @@ class Gateway:
         for station_id, entry in merged.items():
             if station_id == "local":
                 continue
-            stations.append({"id": station_id, "name": entry.get("name", station_id),
-                             "latitude": entry["latitude"], "longitude": entry["longitude"],
-                             "source": entry.get("source", "manual")})
+            entry_row = {"id": station_id, "name": entry.get("name", station_id),
+                         "latitude": entry["latitude"], "longitude": entry["longitude"],
+                         "source": entry.get("source", "manual")}
+            if entry.get("accuracy_m") is not None:
+                entry_row["accuracy_m"] = entry["accuracy_m"]
+            stations.append(entry_row)
             if not local:
                 continue
             try:
@@ -261,6 +265,13 @@ class Gateway:
                 del positions[station_id]
                 self.store.set_setting(db, "station_positions", positions)
                 self.event(db, "MAP", "Station removed")
+            elif action == "set_share_accuracy":
+                metres = payload.get("metres")
+                if isinstance(metres, bool) or not isinstance(metres, int) or not 10 <= metres <= 100000:
+                    raise InvalidAction("Accuracy must be 10-100000 metres.")
+                self.store.set_setting(db, "share_location_accuracy_m", metres)
+                self.event(db, "SETTINGS", "Shared accuracy set to %d m" % metres)
+                publish_location = True
             elif action == "set_location_sharing":
                 enabled = payload.get("enabled")
                 if not isinstance(enabled, bool):

@@ -33,3 +33,21 @@ def test_boolean_coordinates_are_rejected():
 def test_empty_station_id_and_name_are_rejected():
     assert validate(message(station_id="")) == "invalid station id"
     assert validate(message(name="")) == "invalid station name"
+
+def test_accuracy_field_bounds():
+    assert validate(message(accuracy_m=500)) is None
+    assert validate(message(accuracy_m=0)) is None
+    assert validate(message(accuracy_m=-1)) == "invalid accuracy"
+    assert validate(message(accuracy_m=100001)) == "invalid accuracy"
+    assert validate(message(accuracy_m="500")) == "invalid accuracy"
+
+
+def test_coarsen_position_snaps_to_the_requested_grid():
+    from radio_bridge.net.manager import _coarsen_position
+    lat, lon = 51.5074, -0.1278
+    fine = _coarsen_position(lat, lon, 10)
+    coarse = _coarsen_position(lat, lon, 1000)
+    assert abs(fine[0] - lat) < 0.0002
+    assert abs(coarse[0] - lat) < 0.01
+    assert coarse != fine
+    assert -90 <= coarse[0] <= 90 and -180 <= coarse[1] <= 180
