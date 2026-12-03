@@ -59,12 +59,12 @@ def test_share_policy_only_verified_and_opt_in():
             self.peers = peers
     stub = Stub({
         "PR-1": {"verified": True},
-        "PR-2": {"verified": False},
-        "PR-3": {"verified": True, "share_location": False},
+        "PR-2": {"verified": False, "share_location": True},
+        "PR-3": {"verified": True, "share_location": True},
     })
-    assert LinkManager._peer_allows_share(stub, "PR-1") is True
-    assert LinkManager._peer_allows_share(stub, "PR-2") is False
-    assert LinkManager._peer_allows_share(stub, "PR-3") is False
+    assert LinkManager._peer_allows_share(stub, "PR-1") is False  # explicit opt-in required
+    assert LinkManager._peer_allows_share(stub, "PR-2") is False  # unverified
+    assert LinkManager._peer_allows_share(stub, "PR-3") is True
 
 
 def test_stale_shared_entries_expire():

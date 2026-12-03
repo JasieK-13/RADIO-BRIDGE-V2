@@ -1138,7 +1138,7 @@ class LinkManager:
     def _peer_allows_share(self, peer_id):
         """Location only goes to verified peers, and each can opt out."""
         peer = self.peers.get(peer_id) or {}
-        return bool(peer.get("verified")) and peer.get("share_location", True)
+        return bool(peer.get("verified")) and bool(peer.get("share_location", False))
 
     def _send_location(self, peer_id):
         link = self.links.get(peer_id)
@@ -1242,7 +1242,7 @@ class LinkManager:
                 "enabled": enabled,
                 "fingerprint": peer.get("fingerprint"),
                 "verified": peer.get("verified", False),
-                "share_location": peer.get("share_location", True),
+                "share_location": peer.get("share_location", False),
                 "share_peers": peer.get("share_peers", False),
                 "link": "direct" if peer["id"] in self.links else None,
                 "hops": 0 if peer["id"] in self.links else None,

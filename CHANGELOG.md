@@ -1,7 +1,7 @@
 # Changelog
 
 ## 2026-12-03 — Verified-only, per-peer location sharing with expiry (#23)
-- `LOCATION` frames are sent only to **verified** peers and accepted only from them; each peer has a per-peer grant/revoke switch (`set_peer_share_location`).
+- `LOCATION` frames are sent only to **verified** peers and accepted only from them; each peer must be explicitly ticked (`set_peer_share_location`, default off).
 - Shared locations expire after 900 s without a refresh.
 - Coarsening default is 10 km (variable 10–100000 m); the map draws a shaded area with no point marker.
 - Inbound pin conflicts are refused (`pin_conflict`) and peer presence (`since`, `last_seen_at`) persists across restarts (rebased packet-sync slice).

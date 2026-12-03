@@ -23,7 +23,7 @@ Status block additions (GET `/api/v1/status`):
 - `network.shared_stations` — locations shared by peers:
   `{id, name, latitude, longitude, accuracy_m, source:"shared", updated_at}`.
   Entries expire after **900 s** without a refresh and are ignored from unverified peers.
-- `network.peers[]` additions: `share_location` (bool, per peer, default true),
+- `network.peers[]` additions: `share_location` (bool, per peer, default false — explicit opt-in),
   `share_peers` (bool, per peer, default false, verified peers only),
   `since` (ISO when the link came up), `last_seen_at` (ISO when it dropped),
   `last_seen` (seconds since last traffic while connected).

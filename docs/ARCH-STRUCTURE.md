@@ -37,7 +37,8 @@ port auto-selects the next free port when the configured one is busy.
 
 ## Sharing (issue #23)
 
-- **Location**: opt-in master switch, off by default. Shared position is coarsened
+- **Location**: opt-in master switch plus an explicit per-peer tick, both off by
+  default. Shared position is coarsened
   to a grid of `shareAccuracyM` (default 10 km), sent as a `LOCATION` frame,
   accepted only from verified peers, per-peer revocable, expires after 900 s.
   The map draws a shaded area with no point marker.

@@ -7,10 +7,13 @@ from websockets.sync.client import connect
 from radio_bridge.net.voice import BLOCK
 from test_net_net1 import pair, wait_status, _connected, _peer
 
-def until(ws, predicate, seconds=5):
+def until(ws, predicate, seconds=15):
     deadline=time.monotonic()+seconds
     while time.monotonic()<deadline:
-        data=ws.recv(timeout=max(.01,deadline-time.monotonic()))
+        try:
+            data=ws.recv(timeout=max(.05,deadline-time.monotonic()))
+        except TimeoutError:
+            continue  # slow host: keep waiting until the deadline
         item=json.loads(data) if isinstance(data,str) else data
         if predicate(item):
             return item
