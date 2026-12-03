@@ -88,3 +88,23 @@
 .chat-toast-open small{color:var(--muted);font-size:11px}
 .chat-toast-open:focus-visible,.chat-toast-dismiss:focus-visible{outline:2px solid #4c9ae5;outline-offset:-2px}
 @media(max-width:720px){#rb-message-toasts{top:64px;right:7px;width:min(290px,calc(100vw - 14px))}.chat-notify-button{gap:3px}.chat-notify-button .chat-envelope{width:13px}}
+
+/* Configurable popup presentation; no map or floating-window layout changes. */
+.chat-notify-dot{display:inline-block;width:9px;height:9px;min-width:9px;border-radius:50%;background:#b52d36;flex:none}
+#rb-message-toasts[data-position="top-left"]{left:12px;right:auto}
+#rb-message-toasts[data-position="top-center"]{left:50%;right:auto;transform:translateX(-50%)}
+#rb-message-toasts[data-position^="bottom"]{top:auto;bottom:28px}
+#rb-message-toasts[data-position="bottom-left"]{left:12px;right:auto}
+#rb-message-toasts[data-position="bottom-center"]{left:50%;right:auto;transform:translateX(-50%)}
+#rb-message-toasts[data-style="compact"]{width:min(245px,calc(100vw - 24px))}
+#rb-message-toasts[data-style="compact"] .chat-toast-heading{padding:2px 6px;font-size:11px}
+#rb-message-toasts[data-style="compact"] .chat-toast-open{padding:5px 8px;gap:2px}
+#rb-message-toasts[data-style="compact"] .chat-toast-open>span{-webkit-line-clamp:1}
+#rb-message-toasts[data-style="compact"] .chat-toast-open small{display:none}
+#rb-message-toasts[data-style="banner"]{width:min(530px,calc(100vw - 24px))}
+#rb-message-toasts[data-style="banner"] .chat-toast-open{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px}
+#rb-message-toasts[data-style="banner"] .chat-toast-open>span{grid-column:1;grid-row:2;-webkit-line-clamp:2}
+#rb-message-toasts[data-style="banner"] .chat-toast-open small{grid-column:2;grid-row:1/3;align-self:center}
+.chat-pref-grid select{max-width:100%;width:min(100%,360px)}
+.chat-pref-grid label{margin-top:8px}
+.chat-pref-grid .actions{margin:9px 0;flex-wrap:wrap}

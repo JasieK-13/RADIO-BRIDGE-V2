@@ -69,37 +69,98 @@
    return {update,count,read,total:()=>unread.size};
  }
  const notifications=notificationTracker(),drafts=new Map(),pending=new Set(),toasts=new Map();
+ const prefKey="radio-bridge.chat.preferences.v1";
+ const options={
+   style:[["classic","Classic popup"],["compact","Compact notification"],["banner","Wide banner"],["off","Off (no popup)"]],
+   position:[["top-right","Top right"],["top-center","Top centre"],["top-left","Top left"],["bottom-right","Bottom right"],["bottom-center","Bottom centre"],["bottom-left","Bottom left"]],
+   duration:[["3","3 seconds"],["5","5 seconds"],["8","8 seconds"],["15","15 seconds"],["30","30 seconds"],["0","Until dismissed"]],
+   preview:[["full","Sender and message"],["sender","Sender only"],["private","New message only"]],
+   sound:[["off","Silent"],["chime","Soft chime"],["beep","Short beep"]],
+   badge:[["count","Unread count"],["dot","Unread dot"],["off","Hidden"]],
+   sendKey:[["enter","Enter sends; Shift+Enter new line"],["ctrl","Ctrl+Enter sends; Enter new line"]],
+   quickLimit:[["6","6 messages"],["12","12 messages"],["20","20 messages"]]
+ };
+ const defaults=()=>({style:"classic",position:"top-right",duration:"8",preview:"full",sound:"off",badge:"count",sendKey:"enter",quickLimit:"12",tabCount:false});
+ function normalizePrefs(raw){
+   const p=defaults();
+   for(const [key,values] of Object.entries(options))if(values.some(([v])=>v===raw?.[key]))p[key]=raw[key];
+   if(typeof raw?.tabCount==="boolean")p.tabCount=raw.tabCount;
+   return p;
+ }
+ let prefs=defaults(),prefSaved=true;
+ try{prefs=normalizePrefs(JSON.parse(window.localStorage?.getItem(prefKey)||"null"));}catch{prefSaved=false;}
+ const baseTitle=document.title||"Radio Bridge V2";
+ function prefStatus(){return prefSaved?"Saved in this browser.":"Browser storage unavailable — session only.";}
+ function savePrefs(){try{if(!window.localStorage)throw Error("No storage");window.localStorage.setItem(prefKey,JSON.stringify(prefs));prefSaved=true;}catch{prefSaved=false;}}
+ function preferenceSelect(key,label){
+   return '<label for="rb-msg-'+key+'">'+label+'</label><select id="rb-msg-'+key+'" data-chat-pref="'+key+'">'+options[key].map(([v,t])=>'<option value="'+v+'"'+(prefs[key]===v?' selected':'')+'>'+t+'</option>').join("")+'</select>';
+ }
+ function settingsHtml(){
+   return '<div id="rb-chat-preferences"><fieldset class="ui-preferences chat-pref-grid"><legend>Incoming message notifications</legend>'+preferenceSelect("style","Popup style")+preferenceSelect("position","Popup position")+preferenceSelect("duration","Display duration")+preferenceSelect("preview","Notification privacy")+preferenceSelect("sound","Notification sound")+'<div class="actions"><button type="button" data-chat-test-sound>Preview sound</button><button type="button" data-chat-test-incoming>Test incoming message (2s delay)</button></div><small>Sounds use the browser audio output after interaction; muted while PC voice is transmitting or receiving. Popups appear for unread messages, not the conversation currently being read.</small></fieldset><fieldset class="ui-preferences chat-pref-grid"><legend>Messages</legend>'+preferenceSelect("badge","Unread indicator")+preferenceSelect("quickLimit","Quick Chat history")+preferenceSelect("sendKey","Message Centre send shortcut")+'<label class="auto-row"><input type="checkbox" data-chat-pref="tabCount"'+(prefs.tabCount?' checked':'')+'> Show unread count in browser tab title</label><div class="actions"><button type="button" data-chat-reset-prefs>Reset message settings</button></div><small id="rb-chat-pref-status" role="status">'+prefStatus()+'</small></fieldset></div>';
+ }
+ function syncPrefs(){
+   const root=document.getElementById("rb-chat-preferences");if(!root)return;
+   for(const e of root.querySelectorAll("[data-chat-pref]")){const v=prefs[e.dataset.chatPref];if(e.type==="checkbox")e.checked=v;else if(e.value!==v)e.value=v;}
+   const status=root.querySelector("#rb-chat-pref-status");if(status)status.textContent=prefStatus();
+ }
+ function setPrefs(raw){
+   const previous=prefs;prefs=normalizePrefs(raw);savePrefs();
+   if(prefs.style==="off"){for(const key of toasts.keys())dropToast(key);}
+   else if(previous.duration!==prefs.duration){for(const [key,t] of toasts){if(t.timer!==null)window.clearTimeout(t.timer);t.timer=toastTimer(key);}}
+   syncPrefs();paintToasts();paint();
+ }
+ let soundContext=null;
+ function unlockSound(){
+   if(prefs.sound==="off")return;
+   try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;
+     if(!soundContext)soundContext=new C();
+     if(soundContext.state==="suspended")soundContext.resume().catch(()=>{});
+   }catch{}
+ }
+ function playSound(){
+   if(prefs.sound==="off"||!soundContext||soundContext.state!=="running"||document.querySelector("#voice-ptt.voice-held, #voice-tx.active, #voice-rx.active"))return;
+   try{
+     const now=soundContext.currentTime,tones=prefs.sound==="chime"?[660,880]:[740];
+     tones.forEach((hz,i)=>{const oscillator=soundContext.createOscillator(),gain=soundContext.createGain(),t=now+i*.13;
+       oscillator.type="sine";oscillator.frequency.value=hz;
+       gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(.075,t+.015);gain.gain.exponentialRampToValueAtTime(.0001,t+.11);
+       oscillator.connect(gain);gain.connect(soundContext.destination);oscillator.onended=()=>{oscillator.disconnect();gain.disconnect();};oscillator.start(t);oscillator.stop(t+.12);
+     });
+   }catch{}
+ }
  const countLabel=n=>n>99?"99+":String(n);
  const envelope='<svg class="chat-envelope" aria-hidden="true" viewBox="0 0 20 16" fill="none"><rect x="1" y="1" width="18" height="14" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="m1.5 2 8.5 6.5L18.5 2" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
- function badgeMarkup(n){return n?'<span class="chat-notify-count" aria-hidden="true">'+countLabel(n)+'</span>':"";}
- function toastMarkup(entries){
-   return entries.map(({key,name,message})=>'<div class="chat-toast"><div class="chat-toast-heading"><span>'+envelope+' New message</span><button type="button" class="chat-toast-dismiss" data-chat-toast-dismiss="'+esc(key)+'" aria-label="Dismiss notification">×</button></div><button type="button" class="chat-toast-open" data-chat-toast-open="'+esc(key)+'"><strong>'+esc(name)+'</strong><span>'+esc(message.text)+'</span><small>Open conversation</small></button></div>').join("");
+ function badgeMarkup(n,mode="count"){if(!n||mode==="off")return "";if(mode==="dot")return '<span class="chat-notify-dot" aria-hidden="true"></span>';return n?'<span class="chat-notify-count" aria-hidden="true">'+countLabel(n)+'</span>':"";}
+ function toastMarkup(entries,privacy="full"){
+   return entries.map(({key,name,message})=>'<div class="chat-toast"><div class="chat-toast-heading"><span>'+envelope+' New message</span><button type="button" class="chat-toast-dismiss" data-chat-toast-dismiss="'+esc(key)+'" aria-label="Dismiss notification">×</button></div><button type="button" class="chat-toast-open" data-chat-toast-open="'+esc(key)+'"><strong>'+esc(privacy==="private"?"New message":name)+'</strong>'+(privacy==="full"?'<span>'+esc(message.text)+'</span>':"")+'<small>Open conversation</small></button></div>').join("");
  }
  function paintToasts(){
    let host=document.getElementById("rb-message-toasts");
    if(!host&&toasts.size){host=document.createElement("aside");host.id="rb-message-toasts";host.setAttribute("aria-label","Message notifications");host.setAttribute("aria-live","polite");document.body.append(host);}
-   if(host)host.innerHTML=toastMarkup([...toasts.values()].reverse());
+   if(host){host.setAttribute("data-position",prefs.position);host.setAttribute("data-style",prefs.style);host.innerHTML=toastMarkup([...toasts.values()].reverse(),prefs.preview);}
  }
- function dropToast(key){const t=toasts.get(key);if(!t)return false;window.clearTimeout(t.timer);toasts.delete(key);return true;}
+ function dropToast(key){const t=toasts.get(key);if(!t)return false;if(t.timer!==null)window.clearTimeout(t.timer);toasts.delete(key);return true;}
+ function toastTimer(key){return prefs.duration==="0"?null:window.setTimeout(()=>{if(dropToast(key))paintToasts();},Number(prefs.duration)*1000);}
  function showToasts(fresh){
+   if(fresh.length)playSound();
    let changed=false;
    for(const key of toasts.keys())if(!notifications.count(key)){dropToast(key);changed=true;}
    // Keep only the latest popup per conversation, at most three on screen.
    const latest=new Map();for(const entry of fresh)latest.set(entry.key,entry);
-   for(const entry of latest.values()){
+   for(const entry of prefs.style==="off"?[]:latest.values()){
      dropToast(entry.key);
      while(toasts.size>=3)dropToast(toasts.keys().next().value);
-     const timer=window.setTimeout(()=>{if(dropToast(entry.key))paintToasts();},8000);
+     const timer=toastTimer(entry.key);
      toasts.set(entry.key,{...entry,timer});changed=true;
    }
    if(changed)paintToasts();
  }
  function paintBadge(button,label,n,withIcon){
    if(!button)return;
-   const value=label+":"+n;
+   const value=label+":"+n+":"+prefs.badge;
    if(button.dataset.chatBadge===value)return;
    button.dataset.chatBadge=value;
-   button.innerHTML=(withIcon?envelope:"")+'<span>'+label+'</span>'+badgeMarkup(n);
+   button.innerHTML=(withIcon?envelope:"")+'<span>'+label+'</span>'+badgeMarkup(n,prefs.badge);
    button.classList.add("chat-notify-button");
    button.setAttribute("aria-label",label+(n?" · "+n+" unread message"+(n===1?"":"s"):""));
    button.title=n?n+" unread message"+(n===1?"":"s"):label;
@@ -149,7 +210,7 @@
    const special=[get(ALL),...values.filter(g=>g.name.toLowerCase().includes(search.toLowerCase())),get(LOCAL)];
    if(get(UNKNOWN).records.length)special.push(get(UNKNOWN));
    return special.map(g=>{const last=g.records[g.records.length-1],n=notifications.count(g.key);
-     return '<button type="button" class="chat-station" data-chat-select="'+esc(g.key)+'" aria-pressed="'+(selected===g.key)+'"><span class="chat-station-top"><i class="led '+(g.online?"green":"")+'"></i><strong>'+esc(g.name)+'</strong>'+(n?'<b class="chat-unread" aria-label="'+n+' unread messages">'+countLabel(n)+'</b>':'')+'</span><small>'+esc(g.key===ALL?"Network-wide — pending":last?last.text:g.online?"Connected":"No recent messages")+'</small></button>';}).join("");
+     return '<button type="button" class="chat-station" data-chat-select="'+esc(g.key)+'" aria-pressed="'+(selected===g.key)+'"><span class="chat-station-top"><i class="led '+(g.online?"green":"")+'"></i><strong>'+esc(g.name)+'</strong>'+(n&&prefs.badge!=="off"?'<b class="'+(prefs.badge==="dot"?"chat-notify-dot":"chat-unread")+'" aria-label="'+n+' unread messages">'+(prefs.badge==="count"?countLabel(n):"")+'</b>':'')+'</span><small>'+esc(g.key===ALL?"Network-wide — pending":last?last.text:g.online?"Connected":"No recent messages")+'</small></button>';}).join("");
  }
  function history(g){
    if(g.key===ALL)return '<div class="chat-empty"><strong>Network-wide chat</strong><p>Not available in this networking version. Private conversations are available below.</p></div>';
@@ -160,8 +221,8 @@
    root.innerHTML='<div class="chat-sidebar"><div class="chat-sidebar-head"><strong>Conversations</strong><input id="chat-search" placeholder="Find station…" aria-label="Find station"></div><div class="chat-stations"></div></div><div class="chat-conversation"><div class="chat-header"></div><div class="chat-history" role="log" aria-label="Conversation history"></div><form class="chat-compose" data-chat-form="full"><textarea rows="2" maxlength="500" name="body" placeholder="Write a message…" aria-label="Message"></textarea><div class="chat-compose-row"><small class="chat-count"></small><small class="chat-note"></small><button type="submit">Send</button></div></form></div>';
    root.classList.add("rb-chat");
  }
- function quickHistory(records,g,key,hidden){
-   const rows=records.filter(m=>m.dir!=="rx"||!hidden.has(previewKey(m))).slice(-12);
+ function quickHistory(records,g,key,hidden,limit=12){
+   const rows=records.filter(m=>m.dir!=="rx"||!hidden.has(previewKey(m))).slice(-limit);
    const context=key===ALL?'<small class="quick-context">Recent private activity · not a group chat</small>':"";
    return context+(rows.length?rows.map(m=>'<div class="quick-line '+(m.dir==="tx"?"outgoing":"incoming")+'"><small>'+esc(m.dir==="tx"?"You → "+(m.conversation||g.name):m.from||g.name)+' · '+esc(stamp(m))+'</small><span>'+esc(m.text)+'</span></div>').join(""):'<div class="quick-empty">No messages in this view.</div>');
  }
@@ -179,7 +240,8 @@
  }
  function paint(force=false){
    syncRelay();if(!state)return;
-   const demoButton=document.querySelector("[data-chat-test-incoming]");if(demoButton){demoButton.disabled=demoPending;demoButton.textContent=demoPending?"Test message pending (2s delay)…":"Test incoming message (2s delay)";}
+   for(const demoButton of document.querySelectorAll?.("[data-chat-test-incoming]")||[]){demoButton.disabled=demoPending;demoButton.textContent=demoPending?"Test message pending (2s delay)…":"Test incoming message (2s delay)";}
+   syncPrefs();
    const root=document.getElementById("rb-chat-mount");
    if(root){
      const fresh=!root.querySelector(".chat-sidebar");if(fresh)shell(root);
@@ -197,11 +259,11 @@
    if(q){
      const fresh=!q.querySelector("form");if(fresh)quickShell(q);
      const form=q.querySelector("form"),sel=form.elements.station;
-     const html=[get(ALL),...[...groups.values()].filter(g=>g.key!==ALL&&g.key!==LOCAL&&g.key!==UNKNOWN)].map(g=>'<option value="'+esc(g.key)+'">'+esc(g.key===ALL?"All stations — pending":g.name+(notifications.count(g.key)?" ("+countLabel(notifications.count(g.key))+" unread)":"")+(g.key===DEMO?"":g.route?"":" (offline)"))+'</option>').join("");
+     const html=[get(ALL),...[...groups.values()].filter(g=>g.key!==ALL&&g.key!==LOCAL&&g.key!==UNKNOWN)].map(g=>'<option value="'+esc(g.key)+'">'+esc(g.key===ALL?"All stations — pending":g.name+(notifications.count(g.key)&&prefs.badge!=="off"?(prefs.badge==="dot"?" •":" ("+countLabel(notifications.count(g.key))+" unread)"):"")+(g.key===DEMO?"":g.route?"":" (offline)"))+'</option>').join("");
      if(sel.dataset.html!==html&&document.activeElement!==sel){sel.innerHTML=html;sel.dataset.html=html;}
      sel.value=quick;
      const g=get(quick),records=quick===ALL?[...groups.values()].filter(g=>g.key!==LOCAL&&g.key!==UNKNOWN&&g.key!==ALL).flatMap(g=>g.records.map(m=>({...m,conversation:g.name}))).sort((a,b)=>String(a.time).localeCompare(String(b.time))):g.records;
-     const preview=q.querySelector(".quick-preview"),content=quickHistory(records,g,quick,previewHidden);
+     const preview=q.querySelector(".quick-preview"),content=quickHistory(records,g,quick,previewHidden,Number(prefs.quickLimit));
      if(preview.dataset.key!==quick||preview.dataset.html!==content){
        const old=preview.scrollTop,changed=preview.dataset.key!==quick,near=preview.scrollHeight-preview.clientHeight-old<48;
        preview.innerHTML=content;preview.dataset.key=quick;preview.dataset.html=content;
@@ -211,6 +273,7 @@
      if(error)form.querySelector(".chat-note").textContent=error;
    }
    const n=notifications.total();
+   document.title=prefs.tabCount&&n?"("+countLabel(n)+") "+baseTitle:baseTitle;
    paintBadge(document.querySelector('#nav [data-open="messages"]'),"Messages",n,true);
    paintBadge(document.querySelector('.quick-chat-panel [data-open="messages"]'),"Open",n,false);
  }
@@ -224,6 +287,9 @@
    finally{pending.delete(key);paint(true);}
  }
  document.addEventListener("click",e=>{
+   unlockSound();
+   if(e.target.closest?.("[data-chat-reset-prefs]")){setPrefs(defaults());return;}
+   if(e.target.closest?.("[data-chat-test-sound]")){if(soundContext?.state==="suspended")soundContext.resume().then(playSound).catch(()=>{});else playSound();return;}
    if(e.target.closest?.("[data-chat-test-incoming]")){scheduleDemo();return;}
    const dismiss=e.target.closest?.("[data-chat-toast-dismiss]");if(dismiss){if(dropToast(dismiss.dataset.chatToastDismiss))paintToasts();return;}
    const open=e.target.closest?.("[data-chat-toast-open]");if(open){openConversation(open.dataset.chatToastOpen);return;}
@@ -231,12 +297,12 @@
  });
  document.addEventListener("input",e=>{if(e.target.id==="chat-search"){search=e.target.value;paint();return;}
    const f=e.target.closest?.("[data-chat-form]");if(f&&e.target.name==="body"){drafts.set(f.dataset.chatForm==="quick"?quick:selected,e.target.value);paint();}});
- document.addEventListener("change",e=>{if(e.target.id==="voice-relay-proxy"){const original=document.getElementById("voice-relay");if(original&&!original.disabled&&original.checked!==e.target.checked)original.click();syncRelay();return;}if(e.target.closest?.('[data-chat-form="quick"]')&&e.target.name==="station"){quick=e.target.value;error="";paint(true);}});
+ document.addEventListener("change",e=>{const key=e.target.dataset?.chatPref;if(key&&Object.hasOwn(defaults(),key)){setPrefs({...prefs,[key]:e.target.type==="checkbox"?e.target.checked:e.target.value});unlockSound();return;}if(e.target.id==="voice-relay-proxy"){const original=document.getElementById("voice-relay");if(original&&!original.disabled&&original.checked!==e.target.checked)original.click();syncRelay();return;}if(e.target.closest?.('[data-chat-form="quick"]')&&e.target.name==="station"){quick=e.target.value;error="";paint(true);}});
  document.addEventListener("submit",e=>{if(e.target.matches?.("[data-chat-form]")){e.preventDefault();send(e.target);}});
- document.addEventListener("keydown",e=>{if(e.target.matches?.('[data-chat-form] textarea')&&e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();e.target.form.requestSubmit();}});
+ document.addEventListener("keydown",e=>{if(e.target.matches?.('[data-chat-form] textarea')&&e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&(prefs.sendKey==="enter"||e.ctrlKey||e.metaKey)){e.preventDefault();e.target.form.requestSubmit();}});
  document.addEventListener("rb-window-content",()=>{const k=readingKey();if(k)read(k);paint();});
  document.addEventListener("visibilitychange",readActive);
  document.addEventListener("focusin",readActive);
  window.addEventListener?.("focus",readActive);
- window.RadioChat={model,quickHistory,notificationTracker,toastMarkup,badgeMarkup,demoMessage,withDemo,update,paint,select,syncRelay,setPreviewHidden(value){previewHidden=value;}};
+ window.RadioChat={model,quickHistory,notificationTracker,toastMarkup,badgeMarkup,demoMessage,withDemo,settingsHtml,normalizePrefs,setPrefs,update,paint,select,syncRelay,setPreviewHidden(value){previewHidden=value;}};
 })();

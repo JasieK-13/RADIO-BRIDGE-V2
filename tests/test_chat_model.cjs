@@ -72,6 +72,27 @@ function run(source){
  check(button.innerHTML.includes(">1<"),"poll preserves synthetic unread");
  win.RadioChat.select("demo:incoming");
  check(!button.innerHTML.includes("chat-notify-count")&&host.innerHTML==="","read clears synthetic notification");
+ const normalized=window.RadioChat.normalizePrefs({style:"banner",position:"bottom-center",duration:"0",preview:"private",sound:"chime",badge:"dot",sendKey:"ctrl",quickLimit:"20",tabCount:true});
+ check(normalized.style==="banner"&&normalized.position==="bottom-center"&&normalized.duration==="0"&&normalized.tabCount,"valid settings retained");
+ const invalid=window.RadioChat.normalizePrefs({style:"<img>",duration:999,quickLimit:"200",badge:"bad",tabCount:"yes"});
+ check(invalid.style==="classic"&&invalid.duration==="8"&&invalid.quickLimit==="12"&&invalid.badge==="count"&&!invalid.tabCount,"invalid persisted preferences safely normalized");
+ check(window.RadioChat.badgeMarkup(2,"dot").includes("chat-notify-dot")&&window.RadioChat.badgeMarkup(2,"off")==="","dot and hidden modes");
+ const secret=[{key:"station:A",name:"Private sender",message:{text:"Private body"}}];
+ check(!window.RadioChat.toastMarkup(secret,"sender").includes("Private body")&&window.RadioChat.toastMarkup(secret,"sender").includes("Private sender"),"sender-only privacy");
+ check(!window.RadioChat.toastMarkup(secret,"private").includes("Private sender")&&!window.RadioChat.toastMarkup(secret,"private").includes("Private body"),"private notification hides both");
+ check((window.RadioChat.quickHistory(recent,{name:"A"},"all",new Set(),6).match(/class="quick-line /g)||[]).length===6,"configurable quick history");
+ check(window.RadioChat.settingsHtml().includes("Test incoming message (2s delay)")&&window.RadioChat.settingsHtml().includes("Until dismissed"),"settings include working test and duration choices");
+ win.RadioChat.setPrefs({...normalized,sound:"off"});
+ listeners.click(click);const delayed=timers[timers.length-1];check(delayed.ms===2000,"test delay unchanged with custom settings");delayed.fn();
+ check(!host.innerHTML.includes("Test station (simulation)")&&button.innerHTML.includes("chat-notify-dot")&&dom.title.startsWith("(1)"),"live custom privacy, dot and title");
+ const timerCount=timers.length;win.RadioChat.setPrefs({...normalized,style:"off",sound:"off",badge:"off"});
+ check(host.innerHTML===""&&!button.innerHTML.includes("chat-notify-dot"),"disable popup and badge clears visual alert");
+ listeners.click(click);timers[timers.length-1].fn();
+ check(host.innerHTML===""&&dom.title.startsWith("(2)")&&timers.length===timerCount+1,"popup off still tracks unread without expiry timer");
+ const storage={};const sw={localStorage:{getItem(k){return storage[k]},setItem(k,v){storage[k]=v}}},sd={addEventListener(){},getElementById(){return null},querySelector(){return null}};
+ new Function("window","document",source)(sw,sd);sw.RadioChat.setPrefs(normalized);
+ const rw={localStorage:sw.localStorage};new Function("window","document",source)(rw,sd);
+ check(rw.RadioChat.settingsHtml().includes('value="banner" selected')&&rw.RadioChat.settingsHtml().includes('value="bottom-center" selected'),"settings survive browser reload");
  return n;
 }
 if(typeof module!=="undefined"){module.exports=run;if(require.main===module){const fs=require("node:fs"),path=require("node:path");console.log(run(fs.readFileSync(path.join(__dirname,"../src/radio_bridge/web/static/chat.js"),"utf8"))+" chat model assertions passed");}}
