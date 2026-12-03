@@ -18,6 +18,7 @@ import ssl
 import threading
 import time
 import uuid
+from datetime import datetime, timezone
 
 from cryptography.hazmat.primitives import serialization
 
@@ -61,6 +62,29 @@ CAPABILITIES = ["control_v1", "peer_text"]
 
 # Auto-add cap for LAN discovery (CR-20261130-lan-autoadd); mirrors state.MAX_PEERS.
 MAX_PEERS = 20
+
+
+def pinned_conflict(peers, fingerprint, station_id, addr_matches):
+    """Return an enabled peer whose pinned fingerprint conflicts with this
+    inbound connection, or None.
+
+    A peer conflicts when it has a pin, the presented fingerprint differs, and
+    the connection plausibly belongs to it (same remote station id, or same
+    address when the peer has no recorded id). Such a link is refused instead
+    of silently adopting a new identity at the same place.
+    """
+    for peer in peers:
+        if not peer.get("enabled", True):
+            continue
+        pinned = peer.get("fingerprint")
+        if not pinned or pinned == fingerprint:
+            continue
+        if peer.get("remote_id"):
+            if peer["remote_id"] == station_id:
+                return peer
+        elif addr_matches(peer):
+            return peer
+    return None
 
 
 class LinkManager:
@@ -659,6 +683,18 @@ class LinkManager:
                 return
             fingerprint = fingerprint_of_der(peer_cert.public_bytes(serialization.Encoding.DER))
             peer = self._match_peer(fingerprint, addr)
+            if peer is None:
+                conflict = self._pin_conflict(fingerprint, hello["station_id"], addr)
+                if conflict is not None:
+                    self._refuse(writer, hello["session"], "pin_conflict",
+                                 "pinned fingerprint does not match")
+                    self._set_status(conflict["id"], "blocked",
+                                     detail="fingerprint changed; link blocked")
+                    self._event("NETWORK", "Blocked %s: pinned fingerprint changed" % (
+                        conflict.get("name", "?"),))
+                    log.warning("Refused inbound from %s: pinned fingerprint changed for %s",
+                                addr[0], conflict.get("name", "?"))
+                    return
             if peer is not None:
                 if not peer.get("enabled", True):
                     self._refuse(writer, hello["session"], "peer_disabled", "peer is disabled")
@@ -826,6 +862,10 @@ class LinkManager:
             return False
         return any(info[4][0] == addr[0] for info in resolved)
 
+    def _pin_conflict(self, fingerprint, station_id, addr):
+        return pinned_conflict(self.peers.values(), fingerprint, station_id,
+                               lambda peer: self._addr_matches(peer, addr))
+
     # -- outbound ------------------------------------------------------------
 
     async def _dial_loop(self):
@@ -961,6 +1001,9 @@ class LinkManager:
                          remote_name=link.remote_name,
                          remote_version=link.remote_version,
                          observed=("%s:%s" % link.remote_addr) if link.remote_addr else None)
+        since = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        self.peer_runtime.setdefault(peer_id, {})["since"] = since
+        self._persist_peer_fields(peer_id, since=since)
         self._event("NETWORK", "Peer link established: %s (%s, protocol %s)" % (
             peer.get("name", "?"), link.remote_id, link.remote_version))
         self._advertise()
@@ -981,6 +1024,9 @@ class LinkManager:
         if not peer or not peer.get("enabled", True):
             self._set_status(link.peer_id, "disabled")
             return
+        closed_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        self.peer_runtime.setdefault(link.peer_id, {})["last_seen_at"] = closed_at
+        self._persist_peer_fields(link.peer_id, last_seen_at=closed_at, since=None)
         self._set_status(link.peer_id, "offline",
                          detail=(link.close_reason or "disconnected"))
         self._event("NETWORK", "Peer link lost: %s (%s)" % (
@@ -1044,6 +1090,8 @@ class LinkManager:
                 "remote_version": runtime.get("remote_version"),
                 "latency_ms": runtime.get("latency_ms"),
                 "last_seen": runtime.get("last_seen"),
+                "since": runtime.get("since") or peer.get("since"),
+                "last_seen_at": runtime.get("last_seen_at") or peer.get("last_seen_at"),
                 "observed": runtime.get("observed"),
                 "udp": self._udp_state.get(peer["id"]),
             })
@@ -1068,6 +1116,19 @@ class LinkManager:
         return list(seen.values())
 
     # -- persistence and events ------------------------------------------------
+
+    def _persist_peer_fields(self, peer_id, **fields):
+        """Persist presence fields (since / last_seen_at) so a restart keeps them."""
+        with self.store.connect() as db:
+            peers = self.store.setting(db, "net_peers", []) or []
+            for peer in peers:
+                if peer.get("id") == peer_id:
+                    for key, value in fields.items():
+                        peer[key] = value
+            self.store.set_setting(db, "net_peers", peers)
+        peer = self.peers.get(peer_id)
+        if peer is not None:
+            peer.update(fields)
 
     async def _persist_peer(self, peer_id, **updates):
         """Apply TOFU learnings (fingerprint/remote id) to the peer config."""

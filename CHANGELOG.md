@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-03 — Packet sync: pin-conflict refusal and durable presence (#23, feature/packet-sync, not merged)
+- Inbound links presenting a different certificate for a peer with a pinned station id are refused (`pin_conflict`) instead of being adopted as a new peer; the existing peer is marked `blocked` and an event is logged. The outbound path already refused a pin mismatch.
+- Peer records now persist `since` (link established) and `last_seen_at` (link closed), and `/api/v1/status` exposes them, so presence survives a restart.
+- Opt-in sharing of peer lists/location is deliberately not included; it needs the consent model reviewed (issue #23).
+- Tests: 101 passed, including the new `tests/test_packet_sync.py`.
+
 ## 2026-12-01 — Networking on by default (owner request)
 - Defaults are now the previously recommended command line: `--net-port 8766`, `--net-bind 0.0.0.0`, UPnP mapping attempted, STUN lookup, and the UDP path probe. `--no-net`, `--no-upnp`, `--no-stun` and `--no-udp-path` opt out; `--wan-direct` remains as a forced alias.
 - Launching the app is enough to appear on the LAN, be reachable when the router allows it, and probe a direct UDP path.
