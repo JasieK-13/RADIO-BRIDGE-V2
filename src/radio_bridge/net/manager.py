@@ -572,8 +572,9 @@ class LinkManager:
                     entry["public_ip"], entry["public_port"] = endpoint
                 entries[link.remote_id] = entry
         for link in self.links.values():
-            stations = [entry for sid, entry in entries.items()
-                        if sid != link.remote_id and sid != self.station_id]
+            stations = ([entry for sid, entry in entries.items()
+                         if sid != link.remote_id and sid != self.station_id]
+                        if self._peer_allows_share_peers(link.peer_id) else [])
             try:
                 link.send({"type": "STATIONS", "session": link.session,
                            "stations": stations})
@@ -1121,6 +1122,11 @@ class LinkManager:
             positions = self.store.setting(db, "station_positions", None) or {}
         return positions.get("local")
 
+    def _peer_allows_share_peers(self, peer_id):
+        """Per-peer consent for advertising which stations we can reach."""
+        peer = self.peers.get(peer_id) or {}
+        return peer.get("share_peers", True)
+
     def _peer_allows_share(self, peer_id):
         """Location only goes to verified peers, and each can opt out."""
         peer = self.peers.get(peer_id) or {}
@@ -1229,6 +1235,7 @@ class LinkManager:
                 "fingerprint": peer.get("fingerprint"),
                 "verified": peer.get("verified", False),
                 "share_location": peer.get("share_location", True),
+                "share_peers": peer.get("share_peers", True),
                 "remote_id": peer.get("remote_id") or runtime.get("remote_id"),
                 "auto": peer.get("auto", False),
                 "status": runtime.get("status",

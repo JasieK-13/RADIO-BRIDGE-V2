@@ -81,3 +81,12 @@ def test_stale_shared_entries_expire():
     LinkManager._expire_shared(stub)
     assert "OLD" not in stub._shared
     assert "NEW" in stub._shared
+
+def test_peer_list_consent():
+    from radio_bridge.net.manager import LinkManager
+    class Stub:
+        def __init__(self, peers):
+            self.peers = peers
+    stub = Stub({"PR-1": {}, "PR-2": {"share_peers": False}})
+    assert LinkManager._peer_allows_share_peers(stub, "PR-1") is True
+    assert LinkManager._peer_allows_share_peers(stub, "PR-2") is False
