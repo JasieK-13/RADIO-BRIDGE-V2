@@ -259,3 +259,11 @@ Testing builds only; not for production.
 - Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,607,982 bytes), SHA-256 `d8a2e553e54b728277c2cd80112dd0ee2c1c8d0588dfc5465b0d1522b1931ac8`
 - Linux one-file binary: `radio-bridge` (26,824,760 bytes), SHA-256 `ea16b17f4896af701483d16155d1b45000721dac386de4d33772e26ee4208c9f`
 - Verified: the Linux binary was built in an Ubuntu 22.04 container (glibc 2.35, Python 3.12) and passed its status-endpoint smoke test; the .deb data.tar contains that exact binary size; the AppImage is a valid ELF with a squashfs payload; the tarball's `radio-bridge.sha256` matches. Live deployment: box at `bb27015`, home and box both ticked for per-peer location, home shows `universal-box +/-10000.0m link=direct hops=0`, box shows `SILVA-STATION +/-20000.0m`. Not verified: launching the AppImage/.deb on a real Linux desktop, a real WAN transfer (no hairpin), and the acoustic voice path. Testing builds only; not for production. Issue #23 closed.
+
+## 2026-12-04 — Live Operational Network Map
+
+The owner approved independent Phases 1 and 2 (M01, partial M02, N01, N02, D02 and F02). The feature branch starts from `7c4626f`. It projects verified direct peers and their coarse shared locations, retains manual and test stations, and adds stable station details and a local Network Monitor. Stored reference lines and coverage demonstrations remain visibly distinct from observed connections.
+
+The second isolated Windows Python run passed all 130 tests. The first reported a sender-label mismatch in the existing two-station text case. New map tests and existing chat/animation checks passed. The baseline splitter assertion is handled by PR #26. Headless browser checks covered real Leaflet, SVG fallback, reconnect, simultaneous message animation, and stable layers across repeated polls. See the [approved scope and exact results](CR-20261204-LIVE-NETWORK-MAP.md).
+
+Remote topology, activity sharing, location refresh and withdrawal, voice observation and observed relay paths still need joint contract review. The live checkout continues to run `develop`.
