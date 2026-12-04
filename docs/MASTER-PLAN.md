@@ -15,7 +15,7 @@ Unchecked = pending, in progress, branch-only or verification outstanding. A che
 - [x] F01 Python package, SQLite, station identity/settings, bounded synthetic history, local API and launch scripts in develop.
 - [x] F02 Approved classic UI prototype, permanent schematic map, visible toolbar, message centre, local test drafts, HTTP provider and polling/reconnect in develop.
 - [x] F03 Read-only executable discovery, direct-child process supervisor, diagnostic API, normalized mock events and state reducer in develop.
-- [ ] F04 Full integrated regression on current commit; Windows and Linux installation/start, JS checks and actual browser acceptance, including persistence, simulated faults, inbox/outbox, reconnect and shutdown. Prior partial Linux test results are historical; collaborator reports 49 Windows tests on separate map branch, not integrated.
+- [ ] F04 Full integrated regression on current commit, Windows and Linux installation/start, JS checks and actual browser acceptance, including persistence, simulated faults, inbox/outbox, reconnect and shutdown. See the [handover](HANDOVER.md) and [journal](JOURNAL.md) for current evidence and remaining acceptance items.
 - [ ] F05 Read-only diagnostics UI, portable dependency paths, actionable startup errors; verify clean install and documented upgrade/rollback. 
 - [ ] G01 Foundation accepted by owner, evidence in issue/PR and handover.
 
@@ -32,7 +32,7 @@ Unchecked = pending, in progress, branch-only or verification outstanding. A che
 
 ## V0.4 — Internet communication (P0; #3)
 - [ ] N00 Early NET-0/1 local control connectivity proof (CR-20261130-network-first): two isolated instances, authenticated peer identity/capabilities, heartbeat, reconnect and bounded protocol tests; may run in parallel with A01/R01. No WAN or physical TX. N01/N02/G04 still required.
-  - Branch note (2026-11-30): implementation on `feature/network-net1`, unmerged; 14 new tests + 59 regression passed locally (Windows/Python 3.14.10). Acceptance, CI cross-platform results and owner review pending. N00 remains unchecked.
+  - Implementation evidence (2026-12-04) includes the integrated isolated-station control suite on `develop`, with TLS identity, reconnect and persisted presence. See the [journal](JOURNAL.md) for test and acceptance status.
 - [ ] N01 Two simulated nodes, stable station identities and capabilities; authenticated peer transport and explicit routing. Private overlay candidate Tailscale; GStreamer RTP/Opus candidate for voice, reliable separate metadata/control. Prove choice before committing.
 - [ ] N02 Half-duplex arbitration, no feedback loops, queue/expiry/deduplication, heartbeat, offline status, reconnect; no automatic PTT resumption. Measure latency and packet loss.
 - [ ] G04 Bidirectional audio between two computers/virtual nodes, no physical TX, outage/failure tests.
@@ -45,9 +45,10 @@ Unchecked = pending, in progress, branch-only or verification outstanding. A che
 ## V0.6 — Digital data, messaging and core map (P1; #6, #7, #8)
 - [ ] D01 DMR SMS, radio aliases, commands, IDs and consented GPS reports from verified decoder; validation, timestamps, dedupe, expiry, private retention/deletion.
 - [ ] D02 IP message delivery, sender/recipient/inbox/outbox/reply/search, explicit transport and delivery acknowledgments. Optional FM TTS only after TX gate; DMR SMS TX optional hardware-dependent future.
-  - Branch note (2026-11-30): temporary test-only text messaging over the NET-0/1 link on `feature/network-net1` (CR-20261130-peer-text-smoke) — no receipts, retries, store-and-forward or full UX. **D02 itself remains unchecked and unimplemented.**
-- [ ] M01 Real Leaflet/OSM basemap, zoom/pan, user-managed station positions (no seeded sample data — CR-20261130-user-stations), geodesic lines/distance/bearing, toggles, offline fallback. Integrated to develop 2026-11-30 from feature/map-m1-leaflet (owner-instructed merge); 59 Python tests passing locally on Windows/Python 3.14.10; node --check and full browser/device acceptance still pending — not verified/accepted. Spherical approximation labelled; device location opt-in (CR-20261130-device-location); Leaflet via unpkg CDN with SRI + offline fallback (CR-20261130-leaflet-cdn); fake test stations clearly labelled FAKE. No actual peer network yet.
+  - PC peer text, Message Centre and Quick Chat are integrated. Explicit delivery acknowledgements, retries and store-and-forward remain open.
+- [ ] M01 Real Leaflet/OSM basemap, zoom/pan, user-managed station positions (CR-20261130-user-stations), geodesic lines/distance/bearing, toggles and offline fallback are integrated. Browser/device acceptance is pending. Location is opt-in (CR-20261130-device-location), Leaflet uses CDN assets with SRI and an offline fallback (CR-20261130-leaflet-cdn), and synthetic test stations are labelled FAKE. Automatic visualisation of the live peer network is planned.
 - [ ] M02 Authenticated station location sharing, opt-in automatic device/GNSS/manual/paired-phone source, accuracy/age and fixed/mobile/virtual identity; stale/unknown states, real active link overlay separate from demo links.
+  - Issue #23 integrated verified direct-peer sharing with explicit per-peer consent, coarsening and expiry. Periodic share refresh, immediate withdrawal and synchronising live links and shared manual/test stations are planned.
 - [ ] M03 Authorized GPS markers and chronological trails, optional route planning distinct from actual path, gaps/duplicates handled, export/delete.
 - [ ] G06 Core map and messages integrated, validated and owner accepted. M01 can merge earlier after standalone regression.
 
