@@ -81,9 +81,12 @@ protocol and file layout may change without migration, there is no support or wa
 here is a release. Do not use them for live, commercial, emergency or safety-critical work.
 </div>
 <h1>Radio Bridge V2 &mdash; client builds <span class="badge">STUN on startup</span></h1>
-<p>Built 2026-12-01 from <code>feature/basic-voice</code> (voice testing branch). Every build performs a
-STUN lookup at startup when networking is enabled, so a client reports its public UDP endpoint without
-extra flags. These builds include the browser PC-voice feature; the acoustic path is still unverified.</p>
+<p>Built 2026-12-03 from <code>develop</code> at <code>8241f0c</code>. Includes packet sync (#23):
+durable peer presence with <code>link</code>/<code>hops</code>, pin-conflict refusal, opt-in
+location and peer-list sharing for verified peers, and control-port auto-selection. Every build
+performs a STUN lookup at startup when networking is enabled, so a client reports its public UDP
+endpoint without extra flags. The browser PC-voice feature is included; the acoustic path is still
+unverified.</p>
 
 <h2>Windows &mdash; one file, no Python needed</h2>
 {button('windows', 'radio-bridge-windows.exe', 'radio-bridge-windows.exe')}
