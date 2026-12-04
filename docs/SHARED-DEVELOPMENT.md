@@ -1,18 +1,18 @@
-# Shared development plan — 2026-11-30
+# Shared development plan
 
 ## Active work and evidence
 Owner JasieK-13 and collaborator SilvastaTheProot (write access confirmed). Both may use their own AI. GitHub is shared project memory; chats and unpushed work are not visible to the other AI.
-- Silvasta: feature/map-m1-leaflet, 6 commits ahead and 0 behind develop at initial check before this coordination commit, 16 changed files, no open PR. M1 Leaflet/OSM basemap, spherical great-circle calculations, manual/sample positions, browser location request, map fixtures/tests and offline schematic fallback. Branch changelog reports 49 Python tests passed on Windows/Python 3.14.10; not independently reproduced here; JS checks and device permission acceptance still pending. Real basemap is not live peer telemetry. Screenshots show street-level zoom; no proof of real network or RF. Dark mode requested/approved as next UI enhancement, not verified implemented. His proposed LoRa support is an optional side project, not core voice replacement.
-- JasieK / ChatGPT: reserve issue #10 PCM and audio buffering, use new feature/audio-pcm branch from latest develop when starting implementation. Keep work in audio/ and tests; avoid core/state.py, app.js, style.css, map files and shared docs while M1 active unless coordination necessary. No audio implementation started in this coordination session.
-- #9/#11 foundation regression shared; owner PC acceptance when home. #12 mobile and #13 SSTV research available after task claim. Do not auto-assign someone else's account. Use issue comments before starting.
-- Shared file overlap: map branch modifies core/state.py, app.js, index.html, style.css, workflow, README, CONTRIBUTING, CHANGELOG, JOURNAL and mapping docs. Review both sides, preserve receiver pipeline and safety. Map branch's geodesy is spherical approximation, not full WGS84 ellipsoid. Real device location must be opt-in; review tile-provider consent, local-only position, demo labels, deletion/reset, and no remote forwarding before approval.
+- As of 2026-12-04, `develop` is the shared integration baseline. Map M1, dark mode, PC voice and chat (PR #21), and packet sync (issue #23) are integrated. See the [handover](HANDOVER.md) for verification and acceptance gaps.
+- SilvastaTheProot continues issue #24 on `feature/e2e-relay` and networking development. His historical network design is preserved at `archive/feature-network-plan-2026-12-04`.
+- Issue #10 and draft PR #18 track separate PCM and audio experiments on `feature/audio-pcm`. Preserve that work for reuse during analogue SDR integration.
+- Coordinate changes to shared state, protocol and UI files through the relevant issue/PR. Device location remains opt-in. Review consent, tile-provider behavior and synthetic station labels when touching map or location code.
 
 ## Working agreement
 1. At session start fetch latest develop, read AGENTS.md, HANDOVER.md, this file and open issues/PRs. Compare active branches and check issue comments. No assumption another AI's changes are merged.
 2. Claim one issue with branch, scope, expected shared files; tell other contributor before modifying common contracts. New ideas become issues, not silent architectural changes.
 3. Work on feature branches; push small commits with test evidence. Use branch-specific notes or PR body instead of competing edits to shared journal/changelog while work is ongoing. Do not force push, merge own PR, change main, or access credentials.
 4. Open draft PR targeting develop early; include issue, scope, contract changes, test commands/results, screenshots with synthetic data, limitations and outstanding tests.
-5. When owner home: review map PR diff, sync develop into feature branch, resolve conflicts explicitly; run full Python tests and JS syntax checks; launch actual app, verify settings persistence, RX/SMS/GPS simulation, message draft, map pan/zoom, offline fallback, opt-in location denied/allowed and reset; check disabled RF. Review privacy/OSM attribution/usage, no remote control exposure. Test dark theme if included; separate PR preferable. Merge approved work into develop only; pull latest on both sides, rerun tests on merged head. Owner controls stable main promotion.
+5. Before integration, sync with `develop` and resolve conflicts explicitly. Run the full Python and JavaScript checks plus browser, privacy and RF-disabled acceptance checks relevant to the change. Merge approved work into `develop` after review and rerun regression on the merged head. The owner controls stable `main` promotion.
 6. At session end update issue/PR with branch/head, completed items, test evidence, outstanding problems, next task. Update canonical HANDOVER/JOURNAL after merge. No fabricated test results.
 7. Any unsafe or scope-changing integration (live TX, real radio collection, remote API, new paid tools) needs separate owner review and applicable authorization.
 

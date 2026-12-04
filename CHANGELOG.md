@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-04 — Develop integration and maintenance verification
+
+- Confirmed PR #21 and issue #23 in `develop` at `7c4626f`. Refreshed the handover and shared plan without changing implementation or acceptance gates.
+- Windows Python suite passed all 130 tests on repeat after a TLS disconnect in the first run. JavaScript syntax passed on all 18 tracked files. Five of six JavaScript test files passed. The UI settings test still expects the former map splitter limit. See the [maintenance journal](docs/JOURNAL.md#2026-12-04--develop-integration-and-branch-maintenance) for details.
+- Verified all five SHA-256 checksums for testing prerelease `v0.1.0-testing.20261203`. Archived the obsolete voice and packet-sync branches before removing the remote branch refs. Preserved the network-design snapshot and the active audio and relay branches.
+
 ## 2026-12-03 — Verified-only, per-peer location sharing with expiry (#23)
 - `LOCATION` frames are sent only to **verified** peers and accepted only from them; each peer must be explicitly ticked (`set_peer_share_location`, default off).
 - Shared locations expire after 900 s without a refresh.
