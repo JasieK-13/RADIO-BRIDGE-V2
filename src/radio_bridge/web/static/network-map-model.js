@@ -34,8 +34,7 @@
   function project(state, {fresh = true, now = Date.now()} = {}){
     const localId = state.station?.id;
     const peers = state.network?.peers || [];
-    const groups = new Map(), shared = new Map(), nodes = new Map();
-    const claimedIds = new Set(peers.map(p => p.remote_id).filter(validId));
+    const groups = new Map(), shared = new Map(), nodes = new Map(), localEntries = new Map();
     for(const row of peers){
       if(!validId(row.remote_id) || row.remote_id === localId)continue;
       if(!groups.has(row.remote_id))groups.set(row.remote_id, []);
@@ -47,11 +46,14 @@
           !(received <= now && now - received < LOCATION_TTL))continue;
       if(!shared.has(entry.id) || timestamp(shared.get(entry.id).updated_at) < received)shared.set(entry.id, entry);
     }
+    const verifiedIds = new Set([...groups].filter(([,rows])=>rows.some(row=>row.verified===true)).map(([id])=>id));
     for(const station of state.stations || []){
-      if(!validId(station.id) || station.source === "shared" || nodes.has(station.id) ||
-          (station.id !== localId && claimedIds.has(station.id)))continue;
+      if(!validId(station.id) || station.source === "shared" || localEntries.has(station.id))continue;
       const kind = station.id === localId ? "local" : station.source === "fake" ? "test" : "manual";
-      nodes.set(station.id, {...station, kind, status: kind === "local" ? (fresh ? "local" : "stale") : kind,
+      let id = station.id;
+      while(verifiedIds.has(id) || nodes.has(id))id="stored:"+id;
+      localEntries.set(station.id,id);
+      nodes.set(id, {...station,id,stationId:station.id,kind,status:kind === "local" ? (fresh ? "local" : "stale") : kind,
         location: position(station) ? {kind: "point", ...station} : null});
     }
     if(validId(localId) && !nodes.has(localId)){
@@ -69,12 +71,14 @@
       const node = {id, name: peer.name || peer.remote_name || id, kind: "peer",
         status: status === "connected" && !active ? "uncertain" : status, since: peer.since,
         lastSeen: peer.last_seen_at, latency: connected ? peer.latency_ms : null,
-        location: entry ? {...entry, kind: "area", bounds: bounds(entry, entry.accuracy_m)} : null};
+        location: entry ? {...entry, kind: "area", bounds: bounds(entry, entry.accuracy_m),
+          expiresAt: timestamp(entry.updated_at) + LOCATION_TTL} : null};
       nodes.set(id, node);
       if(connected && validId(localId))links.push({from: localId, to: id, kind: "direct", latency: node.latency});
     }
-    const reference = (state.links || []).filter(l => l.from === localId && nodes.get(l.from)?.location &&
-      ["manual","test"].includes(nodes.get(l.to)?.kind) && nodes.get(l.to)?.location);
+    const reference = (state.links || []).map(l=>({...l,to:localEntries.get(l.to)}))
+      .filter(l => l.from === localId && nodes.get(l.from)?.location &&
+        ["manual","test"].includes(nodes.get(l.to)?.kind) && nodes.get(l.to)?.location);
     return {nodes, links, reference, fresh};
   }
 
@@ -86,7 +90,7 @@
   }
 
   function matches(node, query, filter){
-    if(query && ![node.name, node.id].some(value => String(value || "").toLowerCase().includes(query)))return false;
+    if(query && ![node.name, node.stationId || node.id].some(value => String(value || "").toLowerCase().includes(query)))return false;
     if(filter === "all")return true;
     if(filter === "unavailable")return node.kind === "peer" && node.status !== "connected";
     return node.kind === filter || node.status === filter;
@@ -106,12 +110,25 @@
     return [...queued, ...received];
   }
 
+  function linkActivity(state){
+    // Older diagnostics are human-readable. Retain only the event class, never
+    // derive station identity or routes from the log text.
+    return (state.events || []).flatMap(row=>{
+      if(row.kind !== "NETWORK" || row.id == null || typeof row.text !== "string")return [];
+      const established = row.text.startsWith("Peer link established:");
+      const lost = row.text.startsWith("Peer link lost:");
+      if(!established && !lost)return [];
+      return [{id:"link:"+row.id,kind:"connection",time:row.time,connected:established,
+        text:established ? "Local peer link established" : "Local peer link lost"}];
+    });
+  }
+
   function activityTracker(){
     let ready = false, previous = new Map(), seen = new Set(), records = [], sequence = 0;
     let stationId, newestRecord = 0;
     function update(state, model, now = Date.now()){
       const current = new Map([...model.nodes.values()].filter(n => n.kind === "peer").map(n => [n.id, n]));
-      const incoming = messageActivity(state);
+      const incoming = [...messageActivity(state), ...linkActivity(state)];
       const recordId = Math.max(0, ...incoming.map(row => Number(row.id.split(":")[1]) || 0));
       if(stationId !== state.station?.id || (recordId && recordId < newestRecord)){
         ready = false;
@@ -124,21 +141,24 @@
         for(const node of current.values()){
           const before = previous.get(node.id)?.status;
           if(before !== node.status && (before || node.status === "connected")){
-            changes.push({kind: "connection", time: new Date(now).toISOString(), text: node.name + " · " + node.status});
+            changes.push({kind: "connection", time: new Date(now).toISOString(), text: node.name + " · " + node.status,
+              connected: node.status === "connected" ? true : before === "connected" ? false : null});
           }
         }
         for(const node of previous.values()){
           if(!current.has(node.id) && node.status === "connected"){
-            changes.push({kind: "connection", time: new Date(now).toISOString(), text: node.name + " · no longer visible"});
+            changes.push({kind: "connection", time: new Date(now).toISOString(),
+              text: node.name + " · no longer visible", connected: false});
           }
         }
+        const transitions = new Set(changes.map(row => row.connected));
         for(const row of incoming){
-          if(!seen.has(row.id))changes.push(row);
+          if(!seen.has(row.id) && (row.kind === "message" || !transitions.has(row.connected)))changes.push(row);
         }
         changes.sort((a,b) => (timestamp(a.time) || 0) - (timestamp(b.time) || 0));
-        for(const row of changes)records.push({...row, id: ++sequence, observed: now});
+        for(const row of changes)records.push({...row, id: ++sequence, expiresAt: now + ACTIVITY_TTL});
       }
-      records = records.filter(r => now - r.observed < ACTIVITY_TTL).slice(-ACTIVITY_LIMIT);
+      records = records.filter(r => now < r.expiresAt).slice(-ACTIVITY_LIMIT);
       previous = current;
       seen = new Set(incoming.map(row => row.id));
       ready = model.fresh;
