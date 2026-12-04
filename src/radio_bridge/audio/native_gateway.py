@@ -7,7 +7,7 @@ from threading import Event, Lock, Thread
 from time import monotonic
 from uuid import uuid4
 
-from .pcm import Frame
+from .endpoints import Clock
 from .resample import StreamingResampler, samples_le
 from .voice_adapter import NativeVoiceAdapter
 
@@ -75,7 +75,7 @@ class WorkerIO:
     stop: Event
     frames: Mailbox
     stats: AudioStats
-    clock: object = monotonic
+    clock: Clock = monotonic
 
 
 class NativeGateway:

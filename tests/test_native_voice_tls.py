@@ -79,3 +79,50 @@ def test_native_voice_and_reconnect_with_both_browsers_closed(tmp_path):
     finally:
         a.kill()
         b.kill()
+
+
+@pytest.mark.parametrize("receiver_rate", [16000, 48000])
+def test_48k_stereo_device_crosses_production_broker_without_browsers(tmp_path, receiver_rate):
+    class DeviceStation(NativeStation):
+        def command(self):
+            return super().command() + [str(self.rate)]
+
+        def gateway(self, action=None, **payload):
+            url = self.base + "/api/v1/native-audio"
+            if action is None:
+                response = httpx.get(url, params=payload, timeout=3)
+            else:
+                response = httpx.post(url, json={"action": action, "payload": payload},
+                                      headers={"x-radio-bridge": "local-ui"}, timeout=3)
+            response.raise_for_status()
+            return response.json()
+
+    a = DeviceStation(tmp_path / "tx", _free_port(), _free_port())
+    b = DeviceStation(tmp_path / "rx", _free_port(), _free_port())
+    a.rate, b.rate = 48000, receiver_rate
+    try:
+        a.start()
+        b.start()
+        a.action("add_peer", {"name": "Receiver", "host": "127.0.0.1", "port": b.net_port})
+        pa, pb = (_peer(wait_status(station, _connected))["id"] for station in (a, b))
+        for station, peer, slot in ((a, pa, "input"), (b, pb, "output")):
+            station.action("verify_peer", {"peer_id": peer})
+            wait_native(station, "status", lambda s: any(r["peer"] == peer for r in s["routes"]))
+            formats = station.gateway(refresh=True)["formats"][slot]
+            station.gateway("save", direction=slot, device=formats[-1])
+        b.gateway("start", direction="listen", peer=pb, seconds=10)
+        a.gateway("start", direction="send", peer=pa, seconds=10)
+        with pytest.raises(httpx.HTTPStatusError) as refused:
+            a.gateway("start", direction="send", peer=pa)
+        assert refused.value.response.status_code == 400
+        heard = wait_native(b, "device_stats", lambda s: s["played"] >= 4)
+        assert 5300 <= heard["peak"] <= 6900
+        assert a.gateway()["session"]["captured"] >= 4
+        a.kill()
+        wait_native(b, "status", lambda s: s["selected"] is None)
+        assert b.gateway("stop")["session"]["state"] == "fault"
+        assert b.native("device_stats")["closed"] == 1
+        assert b.gateway()["session"]["error"]
+    finally:
+        a.kill()
+        b.kill()

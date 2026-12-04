@@ -1,3 +1,4 @@
+from asyncio import Lock
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -7,8 +8,10 @@ from starlette.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from ..core.state import Gateway, InvalidAction
+from ..audio.native_gateway import NativeGateway
 from ..decoders.discovery import discover
 from ..net.manager import LinkManager
+from . import native_audio
 
 class Action(BaseModel):
     action: str = Field(max_length=40)
@@ -16,13 +19,16 @@ class Action(BaseModel):
 
 def create_app(directory=None, net_port=0, net_bind="127.0.0.1", wan_direct=False,
                allow_public_peers=None, stun=True, stun_host=None, stun_port=None,
-               udp_path=False, shutdown=None):
+               udp_path=False, shutdown=None, *, native_backend=None):
     @asynccontextmanager
     async def lifespan(app):
         gateway = Gateway(directory)
         manager = None
         app.state.gateway = gateway
         app.state.voice = None
+        app.state.native_backend = native_backend
+        app.state.native_audio = NativeGateway()
+        app.state.native_controls = Lock()
         try:
             # CR-20261130-open-trust: these development builds allow public peer
             # hosts without a flag. The parameter remains so tests and future
@@ -43,9 +49,12 @@ def create_app(directory=None, net_port=0, net_bind="127.0.0.1", wan_direct=Fals
                                     stun_port=stun_port, udp_path=udp_path)
             yield
         finally:
-            if manager is not None:
-                await manager.stop()
-            gateway.stop()
+            try:
+                await app.state.native_audio.stop()
+            finally:
+                if manager is not None:
+                    await manager.stop()
+                gateway.stop()
 
     app = FastAPI(title="Radio Bridge V2", version="0.1.0", lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)
@@ -96,6 +105,15 @@ def create_app(directory=None, net_port=0, net_bind="127.0.0.1", wan_direct=Fals
             return request.app.state.gateway.dispatch(action.action, action.payload)
         except InvalidAction as exc:
             raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/v1/native-audio")
+    async def native_status(request: Request, refresh: bool = False):
+        return await native_audio.status(request, refresh)
+
+    @app.post("/api/v1/native-audio")
+    async def native_action(action: Action, request: Request):
+        async with request.app.state.native_controls:
+            return await native_audio.actions(request, action)
 
     @app.websocket("/api/v1/voice")
     async def voice_socket(ws: WebSocket):

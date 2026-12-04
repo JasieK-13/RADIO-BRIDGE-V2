@@ -9,6 +9,10 @@ Minor implementation fixes within an agreed requirement (e.g. correcting a bug) 
 3. After approval, record decision date and owner, update affected ADR/design and master checklist with trace to change; preserve old decision as superseded. Implement on scoped branch, review and test; record commit/PR and outcome. If rejected/deferred, retain record and rationale. If experiment fails, record negative result and cleanly remove or isolate code.
 4. Never bypass explicit RF/consent/security gates. An owner approval alone does not establish legal authorization, equipment suitability or actual verification.
 
+## Permanent audio compatibility checks
+
+Native gateway changes must preserve user-selected devices in station settings and keep browser PC voice preferences separate. Test different simulated backends, rates and channel counts, enumeration changes, missing or ambiguous endpoints, and fault cleanup. Keep hardware dependencies optional and publish no default device identity or automatic forwarding behavior. See [native gateway design principles](CR-20261204-NATIVE-AUDIO-DEVICES.md).
+
 ## Definition of done
 - Requirement IDs, expected behavior, scope/ownership and approved changes documented; no unrelated cleanup.
 - Code modular, stable public interfaces, no hardcoded machine paths, secrets or private data; dependency licenses/versions and compatibility checked. No duplicate implementations, unbounded queues, swallowed errors, false success or fake live data.

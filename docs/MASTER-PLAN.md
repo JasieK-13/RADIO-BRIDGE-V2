@@ -28,6 +28,7 @@ Unchecked = pending, in progress, branch-only or verification outstanding. A che
 ## V0.3 — Audio (P0; #10)
 - [ ] A01 PCM frame contract, bounded buffering, synthetic WAV and format validation, no stale audio replay. Work on feature/audio-pcm; avoid shared map/UI/state edits.
 - [ ] A02 Local playback and routing with separate analogue pre-speech SSTV path, microphone/PTT logical interface and audio fault behavior. No actual RF.
+- A01/A02 local gateway slice follows [CR-20261204-native-audio-devices](CR-20261204-NATIVE-AUDIO-DEVICES.md). Platform/device selection, mixed formats and half-duplex operation require evidence before acceptance.
 - [ ] G03 Fixture audio intelligible; buffer limits, latency, malformed input, reset and recovery tested.
 
 ## V0.4 — Internet communication (P0; #3)
