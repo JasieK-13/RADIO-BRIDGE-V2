@@ -153,3 +153,49 @@ def test_wrong_session_fault_and_partial_start_cleanup():
         pipeline.start(ToneSource(1))
     assert stopped == [True]
     assert pipeline.diagnostics()["state"] == "fault"
+
+
+
+def test_future_timestamp_cannot_age_into_valid_audio():
+    now = [1.0]
+
+    class FutureFrame(ToneSource):
+        def open(self, session, clock):
+            for frame in super().open(session, clock):
+                yield replace(frame, captured_at=1.1)
+
+    pipeline = AudioPipeline(SimulatedSink(), clock=lambda: now[0])
+    pipeline.start(FutureFrame(1))
+    assert pipeline.capture()
+    now[0] = 1.12
+    assert not pipeline.play()
+    assert pipeline.diagnostics()["stale"] == 1
+    pipeline.stop()
+
+
+def test_foreign_thread_cannot_change_pipeline_state():
+    from concurrent.futures import ThreadPoolExecutor
+
+    pipeline = AudioPipeline(SimulatedSink())
+    pipeline.start(ToneSource(1))
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with pytest.raises(RuntimeError, match="owner thread"):
+            executor.submit(pipeline.stop).result(timeout=2)
+    assert pipeline.capture()
+    pipeline.stop()
+
+
+def test_interrupted_playout_cleans_up_before_reraising():
+    class InterruptedSink(SimulatedSink):
+        def write(self, frame):
+            super().write(frame)
+            raise KeyboardInterrupt
+
+    sink = InterruptedSink()
+    pipeline = AudioPipeline(sink)
+    pipeline.start(ToneSource(1))
+    assert pipeline.capture()
+    with pytest.raises(KeyboardInterrupt):
+        pipeline.play()
+    assert not sink.recent()
+    assert pipeline.diagnostics()["error"] == "KeyboardInterrupt"

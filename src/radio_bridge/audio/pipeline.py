@@ -2,6 +2,7 @@
 from contextlib import ExitStack
 from math import log10, sqrt
 from struct import iter_unpack
+from threading import get_ident
 from time import monotonic
 from uuid import uuid4
 
@@ -24,6 +25,7 @@ class AudioPipeline:
         self._queue = FrameBuffer(capacity)
         self._max_age = max_age
         self._clock = clock
+        self._owner = get_ident()
         self._resources = ExitStack()
         self._frames = None
         self._state = "stopped"
@@ -37,7 +39,12 @@ class AudioPipeline:
         self._exhausted = False
         self._error = None
 
+    def _check_owner(self) -> None:
+        if get_ident() != self._owner:
+            raise RuntimeError("AudioPipeline must be used on its owner thread")
+
     def start(self, source: AudioSource) -> str:
+        self._check_owner()
         if self._state != "stopped":
             raise RuntimeError("Stop an active run or reset a fault before starting")
         self._clear_diagnostics()
@@ -47,7 +54,7 @@ class AudioPipeline:
             self._sink.start(self._session)
             self._frames = source.open(self._session, self._clock)
             self._resources.callback(self._frames.close)
-        except Exception as exc:
+        except BaseException as exc:
             self._fault(exc)
             raise
         self._state = "running"
@@ -55,6 +62,7 @@ class AudioPipeline:
 
     def capture(self) -> bool:
         """Pull up to one frame. False means stopped or source exhausted."""
+        self._check_owner()
         if self._state != "running" or self._exhausted:
             return False
         try:
@@ -62,18 +70,21 @@ class AudioPipeline:
             self._captured += 1
             if not isinstance(frame, Frame) or frame.session != self._session:
                 raise ValueError("Expected a frame from the current source session")
-            if not self._queue.push(frame):
+            if not frame.is_fresh(self._clock(), self._max_age):
+                self._stale += 1
+            elif not self._queue.push(frame):
                 self._rejected += 1
         except StopIteration:
             self._exhausted = True
             return False
-        except Exception as exc:
+        except BaseException as exc:
             self._fault(exc)
             raise
         return True
 
     def play(self) -> bool:
         """Write at most one fresh frame and update local level diagnostics."""
+        self._check_owner()
         if self._state != "running":
             return False
         try:
@@ -84,7 +95,7 @@ class AudioPipeline:
                     self._played += 1
                     return True
                 self._stale += 1
-        except Exception as exc:
+        except BaseException as exc:
             self._fault(exc)
             raise
         return False
@@ -103,21 +114,22 @@ class AudioPipeline:
         self._session = None
         self._resources.close()
 
-    def _fault(self, error: Exception) -> None:
+    def _fault(self, error: BaseException) -> None:
         self._state = "fault"
         self._error = type(error).__name__
         try:
             self._shutdown()
-        except Exception as cleanup_error:
+        except BaseException as cleanup_error:
             error.add_note(f"Audio cleanup also failed: {type(cleanup_error).__name__}")
 
     def stop(self) -> None:
+        self._check_owner()
         if self._state != "running":
             return
         self._state = "stopped"
         try:
             self._shutdown()
-        except Exception as exc:
+        except BaseException as exc:
             self._state = "fault"
             self._error = type(exc).__name__
             raise
@@ -129,6 +141,7 @@ class AudioPipeline:
 
     def diagnostics(self) -> dict:
         """Local snapshot for a future activity adapter without PCM or device names."""
+        self._check_owner()
         buffer = self._queue.status()
         return dict(state=self._state, captured=self._captured, played=self._played,
                     queued=buffer["queued"], overflow=self._overflow + buffer["dropped"],
