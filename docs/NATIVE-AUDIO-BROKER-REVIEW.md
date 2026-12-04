@@ -32,6 +32,20 @@ The approved shared delta is a generation-specific owner token, the native in-pr
 
 Gate on Windows Python 3.11.1: 19 passed in 20.33 seconds. The first run sent exact PCM but its six-second test wait was shorter than the existing reconnect backoff after an early WinError 64. The rerun used a bounded 25-second reconnect wait and passed without a production transport change. Existing WebSocket voice/text, competing native and browser sessions, stale tokens, stale PCM and cleanup also passed.
 
+## Local device adapters
+
+The simulated device gate reuses raw sounddevice stream setup and stereo-to-mono averaging from the older branch. Input/output indices must be explicit and distinct. A caller must choose mono or stereo and a tested 16 or 48 kHz mode. The backend checks the exact rate, format and channel capabilities before opening a stream. Samples cross the PortAudio boundary in native byte order and the internal boundary in little-endian s16le. Stereo playback duplicates the mono sample to both channels.
+
+There is no device auto-selection, background start, RF or automatic forwarding. The adapters close streams on stop or partial start and fault on overrun, underrun, short blocks or disconnect. They run blocking PortAudio calls on a dedicated audio worker when integrated. They must never run on the broker loop. The read timestamp is a local read-start estimate, not the actual ADC timestamp. Before enabling sustained capture, add a bounded cross-thread handoff, generation checks and an ADC timestamp mapping or a measured device backlog limit. A blocked driver may need timeout and process isolation. Fake backend tests do not establish those runtime properties.
+
+Use 16 kHz end to end for initial IP voice. A 48 kHz-only cable or speaker will need explicit conversion. For 48-to-16 capture, use a stateful 3:1 polyphase FIR low-pass stage with history across blocks and reset on discontinuity. Use interpolation plus reconstruction filtering in the reverse direction. Retain exact 20 ms block counts, and test alias rejection, passband, filter delay and clipping. A batch reference can use SciPy resample_poly against continuous fixtures, but padding/filter resets on each 20 ms call would introduce artifacts. Keep the DSP dependency decision separate. No SciPy, sounddevice or PortAudio was installed for this work. The existing optional sounddevice 0.5.3 raw-stream API is the compatibility reference.
+
+Next physical-console proof, after separate device approval: select SDR++ output to VB-Audio CABLE Input. Select CABLE Output as the explicit capture device and physical speakers or headphones as playback. Confirm the requested 16 kHz mode is actually available. First run synthetic, then approved received audio with exclusive native ownership and explicit TX start. If either endpoint requires 48 kHz, qualify the resampler first. AUX/VOX and physical RF remain outside this validation.
+
+References: [sounddevice 0.5.3 Raw Streams](https://python-sounddevice.readthedocs.io/en/0.5.3/api/raw-streams.html) and [SciPy polyphase reference](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.resample_poly.html).
+
 ## Verification
 
 Windows Python 3.11.1, pytest 9.0.2. All 23 focused audio tests passed. The bounded full suite on the native audio branch passed all 153 tests in 65.38 seconds, including the existing browser-driven bidirectional TLS voice and text test. The existing Starlette/AnyIO deprecation warning remains. The new browser-free path was exercised against the mock brokers. No hosted CI, native devices or visual changes were exercised.
+
+Device verification on Windows Python 3.11.1: 14 simulated-device tests passed. The final bounded full suite passed 170 tests in 80.34 seconds, including the real two-process native and browser TLS paths. It emitted the existing Starlette/AnyIO warning and an intermittent warning in the baseline wildcard-port test. That test may close its socket before the worker sets the timeout, producing WinError 10038. The warning is separate from the repaired busy-port await and did not fail the run.
