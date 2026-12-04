@@ -5,7 +5,7 @@ from dataclasses import asdict
 from fastapi import HTTPException
 
 from ..audio.device_settings import DeviceCatalog, DeviceSelection
-from ..audio.live_portaudio import LivePortAudio
+from ..audio.live_portaudio import LivePortAudio, probe_saved_device
 
 _SETTINGS = "native_gateway_audio"
 
@@ -84,6 +84,27 @@ async def actions(request, action):
                                      action.payload.get("seconds", 30))
         elif action.action == "stop":
             await state.native_audio.stop()
+        elif action.action == "probe":
+            if state.native_audio.status()["state"] in ("send", "listen") or (state.voice and state.voice.owner):
+                raise RuntimeError("Stop active voice before testing saved audio devices")
+            settings = _saved(state.gateway)
+            if not settings:
+                raise ValueError("Save at least one device before testing")
+
+            def probe():
+                catalog = DeviceCatalog(state.native_backend)
+                results = {}
+                for slot in ("input", "output"):
+                    if slot in settings:
+                        try:
+                            selection = DeviceSelection.parse(settings[slot])
+                            results[slot] = "Opened and started · " + probe_saved_device(catalog, selection, slot)
+                        except (ValueError, RuntimeError) as exc:
+                            results[slot] = str(exc)
+                return results
+
+            results = await asyncio.to_thread(probe)
+            return {**_describe(state), "device_test": results}
         else:
             raise ValueError("Unknown native audio action")
     except (RuntimeError, ValueError) as exc:

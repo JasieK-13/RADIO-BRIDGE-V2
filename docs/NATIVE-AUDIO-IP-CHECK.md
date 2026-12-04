@@ -32,9 +32,10 @@ Use unused ports if these are already occupied and check the actual control port
 
 ## Configure and run
 
-1. Keep **Browser PC voice** off. Open **Settings → Native gateway** on each test instance and select **Refresh devices and peers**.
+1. Keep **Browser PC voice** off. Open **Settings → Audio → Background radio gateway audio** on each test instance and select **Refresh devices and peers**.
 2. On the sender, route SDR++ audio into the chosen virtual cable playback endpoint if using one. Select the corresponding recording endpoint, backend and tested format in Radio Bridge, then **Save capture**. On the receiving station select the intended physical speakers or headphones at low volume, then **Save playback**. Input and output may independently use 16 or 48 kHz and mono or stereo.
-3. On the receiving station choose the sender and click **Listen for 30 s**. On the sender choose the receiver, click **Send IP audio for 30 s** and confirm. The owner lease runs server-side. Either dashboard can close, and sessions expire automatically. Use **Stop** on both stations when you finish.
-4. Record the selected names/backends/formats, whether the audio was intelligible, signal levels, and captured/played/stale/drop/underrun/overrun counts. Test stop and a disconnect with RF equipment still disconnected. A lost lease requires explicit restart. Close only the two isolated processes afterward.
+3. Click **Test saved devices** on each station. This attempts to start and then close the saved streams without reading or writing any samples. If a device fails, record its complete backend error. Leave latency on **Driver default** for the first attempt.
+4. On the receiving station choose the sender and click **Listen for 30 s**. On the sender choose the receiver, click **Send IP audio for 30 s** and confirm. The owner lease runs server-side. Either dashboard can close, and sessions expire automatically. Use **Stop** on both stations when you finish.
+5. Record the selected names/backends/formats, whether the audio was intelligible, signal levels, and captured/played/stale/drop/underrun/overrun counts. Test stop and a disconnect with RF equipment still disconnected. A lost lease requires explicit restart. Close only the two isolated processes afterward.
 
 If a device is missing, renamed, duplicated or rejects the format, refresh and explicitly save an available endpoint. Host APIs can cache their device inventories; restart only the isolated test process if a device change is not visible. A capability check and simulated tests do not establish actual audibility or driver stability.

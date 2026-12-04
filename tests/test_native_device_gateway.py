@@ -86,6 +86,11 @@ def test_native_preferences_persist_in_existing_station_store(tmp_path):
         save = {"action": "save", "payload": {"direction": "input", "device": selection}}
         assert client.post(url, json=save).status_code == 403
         assert client.post(url, json=save, headers=headers).status_code == 200
+        probe = {"action": "probe", "payload": {}}
+        result = client.post(url, json=probe, headers=headers)
+        assert result.status_code == 200
+        assert result.json()["device_test"]["input"].startswith("Opened and started")
+        assert backend.read_count == 0 and backend.closed == 1
         assert client.get("/api/v1/status").json()["settings"]["stationName"] == "BASE-01"
     backend.inventory.reverse()
     with TestClient(create_app(tmp_path, native_backend=backend), base_url="http://127.0.0.1") as client:
@@ -121,6 +126,9 @@ class RejectingBroker:
     def send(self, lease, data):
         return True
 
+    def receive(self, lease):
+        return None
+
     def release(self, lease):
         if self.active(lease):
             self.active_lease = None
@@ -144,5 +152,52 @@ def test_capture_overrun_releases_lease_and_closes_stream():
         assert gateway.status()["state"] == "fault", (before, gateway.status(), backend.closed)
         assert gateway.status()["overruns"] >= 1
         assert broker.active_lease is None and backend.closed == 1
+
+    asyncio.run(scenario())
+
+
+
+def test_blocking_mme_capture_reenumerates_and_discards_driver_backlog():
+    async def scenario():
+        backend = FakeDevices(host="MME")
+        catalog = DeviceCatalog(backend)
+        config = DeviceSelection.parse(catalog.discover("input")[-1])
+        backend.inventory.reverse()
+        backend.read_backlog = [48000 // 4]
+        broker = RejectingBroker()
+        gateway = NativeGateway()
+        gateway.start(broker, "peer", "send", LivePortAudio(catalog, config))
+        async with asyncio.timeout(3):
+            while gateway.status()["captured"] < 3:
+                await asyncio.sleep(.02)
+        await gateway.stop()
+        assert gateway.status()["stale"] >= 1
+        assert backend.read_count > gateway.status()["captured"]
+        assert backend.opened == [("input", 1, "default")]
+        assert backend.closed == 1 and broker.active_lease is None
+
+    asyncio.run(scenario())
+
+
+def test_wasapi_start_errors_keep_host_codes_and_close_failure():
+    async def scenario():
+        backend = FakeDevices(host="Windows WASAPI")
+        backend.start_error = ("Unanticipated host error", -9999, (3, 0, "Host device rejected start"))
+        backend.close_error = ("Close failed", -9985)
+        catalog = DeviceCatalog(backend)
+        format = catalog.discover("output")[-1]
+        format["latency"] = "low"
+        broker = RejectingBroker()
+        gateway = NativeGateway()
+        gateway.start(broker, "peer", "listen", LivePortAudio(catalog, DeviceSelection.parse(format)))
+        async with asyncio.timeout(3):
+            while gateway.status()["state"] != "fault":
+                await asyncio.sleep(.02)
+        await gateway.stop()
+        error = gateway.status()["error"]
+        assert "Output start failed" in error and "-9999" in error and "Host device rejected start" in error
+        assert "Output close failed" in error and "-9985" in error
+        assert backend.opened == [("output", 1, "low")]
+        assert backend.closed == 1 and broker.active_lease is None
 
     asyncio.run(scenario())

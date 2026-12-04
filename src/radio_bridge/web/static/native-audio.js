@@ -17,10 +17,21 @@
       '<button type="button" data-native-action="save-'+direction+'">Save '+label.toLowerCase()+'</button>'+
       '<small>Saved · '+escape(description(saved))+'</small>';
   };
+  const latency=(direction,label)=>{
+    const low=snapshot.settings[direction]?.latency==="low";
+    return '<label>'+label+' latency <select data-native-latency="'+direction+'">'+
+      '<option value="default">Driver default</option><option value="low" '+(low?"selected":"")+'>Low</option>'+
+      '</select></label>';
+  };
   function content(){
-    return '<p>Manual IP audio using station devices. Browser PC voice has separate controls.</p>'+
+    return '<h3>Background radio gateway audio</h3><p>Manual IP audio using station devices.</p>'+
       '<button type="button" data-native-action="refresh">Refresh devices and peers</button>'+
       choose("input","Capture")+choose("output","Playback")+
+      '<details data-native-advanced><summary>Advanced backend options</summary>'+
+      latency("input","Capture")+latency("output","Playback")+
+      '<small>Choose the backend in the format list. Save the corresponding device to apply a latency change.</small></details>'+
+      '<button type="button" data-native-action="probe">Test saved devices</button>'+
+      '<small>Checks device startup with no audio read or written.</small>'+
       '<label>Verified peer <select data-native-choice="peer"><option value="">Choose a peer</option>'+
       snapshot.peers.map(peer=>'<option value="'+escape(peer.id)+'" '+(selected.peer===peer.id?"selected":"")+'>'+
         escape(peer.name)+'</option>').join("")+'</select></label>'+
@@ -73,7 +84,13 @@
         const direction=operation.slice(5);
         const picked=root.querySelector('[data-native-choice="'+direction+'"]').value;
         if(picked==="")throw Error("Choose an available format");
-        snapshot=await request("save",{direction,device:formats[direction][Number(picked)]});
+        const device={...formats[direction][Number(picked)],latency:
+          root.querySelector('[data-native-latency="'+direction+'"]').value};
+        snapshot=await request("save",{direction,device});
+      }else if(operation==="probe"){
+        snapshot=await request("probe",{});
+        feedback=Object.entries(snapshot.device_test).map(([key,result])=>
+          (key==="input"?"Capture":"Playback")+" · "+result).join(" · ");
       }else if(operation==="stop"){
         snapshot=await request("stop",{});
       }else{
