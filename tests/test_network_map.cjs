@@ -6,12 +6,12 @@ const {project, preferences, matches, activityTracker, DEMO} = mapModel;
 const browser = {RadioNetworkMap:mapModel};
 const renderer = fs.readFileSync(path.join(__dirname,"../src/radio_bridge/web/static/network-map-renderers.js"),"utf8");
 new Function("window",renderer)(browser);
-const {scene} = browser.RadioMapRenderers;
+const {scene, connectionPaint} = browser.RadioMapRenderers;
 
 const now = Date.parse("2026-12-04T12:00:00Z");
 const stamp = new Date(now).toISOString();
 const peer = {id: "PR-one", remote_id: "LOCAL-peer", name: "Duplicated label",
-  verified: true, enabled: true, status: "connected", link: "direct"};
+  verified: true, enabled: true, status: "connected", link: "direct", since: "2026-12-04T11:59:00Z"};
 const fixture = {
   station: {id: "LOCAL-home", name: "Home"},
   stations: [
@@ -53,6 +53,7 @@ assert.equal(at(duplicate).links.length, 0);
 duplicate.network.peers[1].status = "offline";
 duplicate.network.peers[1].link = null;
 assert.equal(at(duplicate).links.length, 1);
+assert.equal(at(duplicate).nodes.get("LOCAL-peer").location, null);
 const unverified = copy();
 unverified.network.peers[0].verified = false;
 assert.equal(at(unverified).nodes.has("LOCAL-peer"), false);
@@ -68,6 +69,20 @@ assert.equal(collisionView.nodes.get("stored:LOCAL-peer").stationId,"LOCAL-peer"
 assert.equal(collisionView.reference.at(-1).to,"stored:LOCAL-peer");
 assert.equal(project(fixture,{now: now + 900000}).nodes.get("LOCAL-peer").location, null);
 assert.equal(project(fixture,{now, fresh:false}).links.length, 0);
+const relink = copy();
+relink.network.peers[0].since = "2026-12-04T11:59:51Z";
+relink.network.peers[0].last_seen_at = "2026-12-04T11:59:50Z";
+relink.network.shared_stations[0].updated_at = "2026-12-04T11:59:45Z";
+assert.equal(at(relink).nodes.get("LOCAL-peer").location, null);
+assert.equal(at(relink).links.length, 1);
+relink.network.shared_stations[0].updated_at = relink.network.peers[0].since;
+assert.equal(at(relink).nodes.get("LOCAL-peer").location, null);
+relink.network.shared_stations[0].updated_at = stamp;
+assert.equal(at(relink).nodes.get("LOCAL-peer").location.kind, "area");
+relink.network.peers[0].since = peer.since; // Cached session start cannot supersede the later disconnect.
+assert.equal(at(relink).nodes.get("LOCAL-peer").location, null);
+delete relink.network.peers[0].since;
+assert.equal(at(relink).nodes.get("LOCAL-peer").location, null);
 assert.deepEqual(DEMO, {rx:30000, tx:15000, estimate:7000});
 assert.deepEqual(preferences({layers:{rx:false, invalid:true}, filter:"test"}),
   {layers:{...preferences().layers, rx:false}, filter:"test"});
@@ -86,6 +101,11 @@ assert.equal(drawing.links.filter(l=>l.kind==="reference").length,1);
 assert.equal(scene(offline,at(offline),layers,"","all").links.some(l=>l.kind==="direct"),false);
 assert.equal(scene(fixture,connected,layers,"local-peer","connected").features.filter(f=>f.type==="area").length,1);
 assert.equal(scene(fixture,connected,{...layers,links:false},"","all").links.some(l=>l.kind==="direct"),false);
+for(const dashArray of [null, "6 4", "2 4"]){
+  const customPaint = {color:"#00aa33",weight:3,opacity:.8,dashArray};
+  assert.deepEqual(connectionPaint(customPaint,"direct"),{...customPaint,dashArray:null});
+  assert.deepEqual(connectionPaint(customPaint,"reference"),{...customPaint,dashArray:dashArray||"4 5",opacity:.48});
+}
 
 const tracker = activityTracker();
 const initial = copy();
@@ -123,4 +143,26 @@ transient.events = [{id:88,kind:"NETWORK",time:stamp,text:"Peer link lost: priva
 const brief = rapid.update(transient,at(transient),now+10);
 assert.deepEqual(brief.map(row=>row.text),["Local peer link established","Local peer link lost"]);
 assert.equal(rapid.update(transient,at(transient),now+20).length,2);
+
+const aliases = activityTracker();
+aliases.update(fixture,connected,now);
+const aliased = copy();
+aliased.network.peers.push({...peer,id:"PR-adopted",verified:false,name:"Unverified alias",status:"offline",link:null});
+aliased.messages = [
+  {id:101,time:stamp,from_id:"LOCAL-peer",from:"  Saved operator label  ",transport:"peer (test)"},
+  {id:102,time:stamp,from_id:"LOCAL-peer",transport:"peer (test)"},
+  {id:103,time:stamp,from_id:"LOCAL-peer",from:"Relay origin",transport:"peer relay (test)"}
+];
+aliased.outbox = [
+  {id:104,time:stamp,to:"PR-adopted",to_name:"Saved destination",status:"Queued to peer link (test; no receipt)"},
+  {id:105,time:stamp,to:"PR-adopted",status:"Queued to peer link (test; no receipt)"}
+];
+const labels=aliases.update(aliased,at(aliased),now+10).map(row=>row.text);
+assert.deepEqual(labels.sort(),[
+  "Message received · LOCAL-peer",
+  "Message received · Saved operator label",
+  "Message queued · PR-adopted",
+  "Message queued · Saved destination",
+  "Relayed message received · Relay origin"
+].sort());
 console.log("Network map projection, consent, filtering and bounded activity assertions passed");

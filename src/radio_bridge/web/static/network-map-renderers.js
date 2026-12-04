@@ -15,6 +15,11 @@
   const formatArea = metres => metres >= 1000 ? (metres/1000).toFixed(1)+" km" : Math.round(metres)+" m";
   const shade = {color:"#567b9d",weight:1,opacity:.8,fillColor:"#7fa6c8",fillOpacity:.18};
 
+  function connectionPaint(paint, kind){
+    if(kind==="reference")return {...paint,dashArray:paint.dashArray || "4 5",opacity:paint.opacity*.6};
+    return {...paint,dashArray:null};
+  }
+
   function lineToArea(start, end, box, geographic){
     const path = geographic?.length > 1
       ? geographic.map(([lat,lon]) => pair(lat,lon,end[1])) : [start,end];
@@ -126,8 +131,8 @@
       const f = feature;
       let view;
       if(f.type === "link" || f.type === "trail"){
-        const style = appearance.path(f.type === "trail" ? "trail" : "links");
-        if(f.style === "reference"){style.dashArray = "4 5";style.opacity *= .6;}
+        const style = f.type === "trail" ? appearance.path("trail") :
+          {...connectionPaint(appearance.path("links"),f.style),className:"rb-map-"+f.style};
         view=L.polyline(f.path,style);
       }else if(f.type === "area"){
         view=L.rectangle(f.bounds,{...shade,className:"rb-network-area"});
@@ -198,8 +203,8 @@
     function markup(f, x, y){
       if(f.path){
         const points=f.path.map(([lat,lon])=>x(lon)+","+y(lat)).join(" ");
-        const style=appearance.svgPath(f.type==="trail"?"trail":"links");
-        const paint=f.style==="reference" ? style.replace(/ stroke-dasharray="[^"]*"/,"")+' stroke-dasharray="4 5" opacity=".6"' : style;
+        const paint=f.type==="trail"?appearance.svgPath("trail"):
+          'class="rb-map-'+f.style+'" '+appearance.svgPath("links",connectionPaint(appearance.path("links"),f.style));
         return '<path d="M '+points+'" '+paint+'/>';
       }
       if(f.type==="area"){
@@ -251,5 +256,5 @@
     return {update,line(id){return cache.get(JSON.stringify(["links",id]))?.view.querySelector("path");}};
   }
 
-  window.RadioMapRenderers={scene,leaflet,svg,routeKey};
+  window.RadioMapRenderers={scene,leaflet,svg,routeKey,connectionPaint};
 })();

@@ -231,6 +231,13 @@ footer{padding:3px 8px}
  .workspace>.rb-splitter{display:none}
  .activity-column{grid-template-rows:minmax(140px,var(--rb-map-pct,56%)) 8px minmax(100px,1fr)}
  .lower-grid{grid-template-columns:minmax(0,var(--rb-log-pct,55%)) 8px minmax(0,1fr)}
+ /* In schematic mode the workspace can scroll to keep the drawing and controls usable. */
+ .workspace:has(.map-fallback){grid-template-rows:minmax(550px,auto) minmax(180px,auto);overflow:auto}
+ .workspace:has(.map-fallback) .activity-column{
+  grid-row:1;grid-template-rows:minmax(365px,var(--rb-map-pct,56%)) 8px minmax(170px,1fr)
+ }
+ .workspace:has(.map-fallback) .radio-column{grid-row:2}
+ .map-panel [data-map-mount]:has(.map-fallback){min-height:210px}
 }
 @media(max-height:400px) and (min-width:721px){
  .workspace{grid-template-columns:minmax(155px,var(--rb-radio-pct,24%)) 8px minmax(260px,1fr)}

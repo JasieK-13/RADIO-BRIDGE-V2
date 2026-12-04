@@ -47,8 +47,8 @@
     return {color:p.color,weight:p.width,opacity:p.opacity/100,dashArray:dash(p.dash),
       ...(p.fill===undefined?{}:{fillColor:p.fillColor,fillOpacity:p.fill/100})};
   }
-  function svgPath(group){
-    const p=path(group);
+  function svgPath(group,paint=path(group)){
+    const p=paint;
     return 'stroke="'+p.color+'" stroke-width="'+p.weight+'" stroke-opacity="'+p.opacity+'"'+
       (p.dashArray?' stroke-dasharray="'+p.dashArray+'"':'')+
       (p.fillColor?' fill="'+p.fillColor+'" fill-opacity="'+p.fillOpacity+'"':' fill="none"');

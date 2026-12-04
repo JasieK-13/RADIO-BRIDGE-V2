@@ -11,6 +11,7 @@
     gps: true, trail: true, activity: true
   });
   const validId = id => typeof id === "string" && id.length > 0 && id.length <= 64;
+  const label = value => typeof value === "string" ? value.trim() : "";
   const position = entry => entry && Number.isFinite(entry.latitude) && Math.abs(entry.latitude) <= 90 &&
     Number.isFinite(entry.longitude) && Math.abs(entry.longitude) <= 180;
   const timestamp = value => typeof value === "string" ? Date.parse(value) : NaN;
@@ -29,6 +30,15 @@
     const states = new Set(rows.map(row => row.enabled === false ? "disabled" : row.status));
     const state = states.values().next().value;
     return states.size === 1 && STATES.includes(state) ? state : "uncertain";
+  }
+
+  function receivedOnCurrentLink(entry, peer){
+    const since = timestamp(peer.since);
+    // The API timestamps both events at second precision. Equal timestamps
+    // cannot distinguish a cached fix from one received on this connection.
+    return Number.isFinite(since) &&
+      (peer.last_seen_at == null || since > timestamp(peer.last_seen_at)) &&
+      timestamp(entry?.updated_at) > since;
   }
 
   function project(state, {fresh = true, now = Date.now()} = {}){
@@ -67,7 +77,9 @@
       const active = verified.find(row => row.enabled !== false && row.status === "connected" && row.link === "direct");
       const connected = status === "connected" && Boolean(active);
       const peer = active || verified[0];
-      const entry = connected ? shared.get(id) : null;
+      const cached = shared.get(id);
+      // Shared locations carry a station ID but no local peer record ID.
+      const entry = connected && rows.length === 1 && receivedOnCurrentLink(cached, peer) ? cached : null;
       const node = {id, name: peer.name || peer.remote_name || id, kind: "peer",
         status: status === "connected" && !active ? "uncertain" : status, since: peer.since,
         lastSeen: peer.last_seen_at, latency: connected ? peer.latency_ms : null,
@@ -97,16 +109,19 @@
   }
 
   function messageActivity(state){
-    const nodes = state.network?.peers || [];
-    const names = new Map(nodes.filter(p => validId(p.remote_id)).map(p => [p.remote_id, p.name || p.remote_name || p.remote_id]));
-    const peers = new Map(nodes.map(p => [p.id, p]));
+    const peers = new Map();
+    for(const peer of state.network?.peers || []){
+      if(!validId(peer.id))continue;
+      const name = peer.verified === true ? label(peer.name) : "";
+      peers.set(peer.id, peers.has(peer.id) ? "" : name);
+    }
     const queued = (state.outbox || []).filter(r => r.id != null && r.status === "Queued to peer link (test; no receipt)")
       .map(r => ({id: "tx:" + r.id, kind: "message", time: r.time,
-        text: "Message queued · " + (peers.get(r.to)?.name || names.get(r.to) || (validId(r.to) ? r.to : "destination unknown"))}));
+        text: "Message queued · " + (label(r.to_name) || peers.get(r.to) || (validId(r.to) ? r.to : "destination unknown"))}));
     const received = (state.messages || []).filter(r => r.id != null && ["peer (test)","peer relay (test)"].includes(r.transport))
       .map(r => ({id: "rx:" + r.id, kind: "message", time: r.time,
         text: (r.transport === "peer relay (test)" ? "Relayed message received · " : "Message received · ") +
-          (names.get(r.from_id) || r.from || "sender unknown")}));
+          (label(r.from) || (validId(r.from_id) ? r.from_id : "sender unknown"))}));
     return [...queued, ...received];
   }
 

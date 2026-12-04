@@ -262,7 +262,7 @@
       '<div class="map-layers">'+LAYER_ITEMS.map(([id,title])=>
         '<label><input type="checkbox" data-map-layer="'+id+'" '+(LAYERS[id]?"checked":"")+'> '+title+'</label>').join("")+'</div>'+
       '<div class="map-link-readout" data-map-links></div>'+
-      '<small>Direct IP links show local connections. Dashed reference lines show stored positions. Coverage layers are demonstrations.</small>';
+      '<small>Solid lines show direct IP connections. Broken lines show stored references. Coverage layers are demonstrations.</small>';
   }
 
   const stationFields=[

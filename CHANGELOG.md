@@ -4,6 +4,7 @@
 
 - Plots verified direct peers with authorised, coarse shared areas in Leaflet and the offline SVG. Direct links and stored geographic references have separate styles and layer controls.
 - Adds live station details and a movable Network Monitor with station search, filters and bounded local connection and IP text activity. Existing RX, TX and inferred shapes use consistent, labelled demonstration distances.
+- Reserves drawing space in narrow SVG layouts, separates direct and reference strokes, hides shared locations until their current-link origin is clear, and uses recorded message labels in the Network Monitor.
 - Reuses rendered layers while their geometry and appearance stay the same. See the [approved scope](docs/CR-20261204-LIVE-NETWORK-MAP.md) for verification and remaining networking work.
 
 ## 2026-12-03 — Verified-only, per-peer location sharing with expiry (#23)

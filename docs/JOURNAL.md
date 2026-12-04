@@ -267,3 +267,7 @@ The owner approved independent Phases 1 and 2 (M01, partial M02, N01, N02, D02 a
 The second isolated Windows Python run passed all 130 tests. The first reported a sender-label mismatch in the existing two-station text case. New map tests and existing chat/animation checks passed. The baseline splitter assertion is handled by PR #26. Headless browser checks covered real Leaflet, SVG fallback, reconnect, simultaneous message animation, and stable layers across repeated polls. See the [approved scope and exact results](CR-20261204-LIVE-NETWORK-MAP.md).
 
 Remote topology, activity sharing, location refresh and withdrawal, voice observation and observed relay paths still need joint contract review. The live checkout continues to run `develop`.
+
+### PR #28 corrective review
+
+The frontend now hides shared areas with uncertain session provenance, keeps the narrow SVG map usable, renders direct and reference links with distinct strokes, and prefers recorded message metadata in the monitor. The isolated Windows run passed 130 Python tests, and Edge passed the targeted browser regressions in both renderers. PR #26 still carries the baseline settings test correction. The backend peer adoption and alias reconciliation race has its own [issue #29](https://github.com/JasieK-13/RADIO-BRIDGE-V2/issues/29), assigned to SilvastaTheProot. The [change record](CR-20261204-LIVE-NETWORK-MAP.md#pr-28-corrective-pass) lists the test results and timestamp limits.
