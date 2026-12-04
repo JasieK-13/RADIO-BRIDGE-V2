@@ -48,6 +48,7 @@
   const msg=panel('Quick chat <button type="button" class="panel-clear" data-open="messages">Open</button>','<div id="rb-quick-chat"></div>',"quick-chat-panel","messages");
 
   const map=panel("Network map",window.RadioMapPreview.render(state),"map-panel");
+  sections.monitor=window.RadioMapPreview.monitorSection;
   const log=panel("Event log",'<div class="log-toolbar"><label for="filter">Show:</label><select id="filter">'+["All","RX","SMS","MESSAGE","GPS","MAP","FAULT","NETWORK","SYSTEM","SETTINGS"].map(v=>'<option '+(filter===v?"selected":"")+'>'+v+'</option>').join("")+'</select><span class="muted">'+visible("events").length+' events</span></div>'+eventList(),"activity-panel","events");
   const recips=(state.stations||[]).filter(s=>s.id!==state.station.id);
   const curRecipient=recips.some(s=>s.id===recipient)?recipient:(recips[0]?recips[0].id:"");
@@ -66,10 +67,7 @@
     const oldActivity=main.querySelector(".activity-column"),nextActivity=template.content.querySelector(".activity-column");
     // Keep the quick chat panel and splitter nodes mounted; replacing the
     // history's ancestor during polling resets its scroll and keyboard focus.
-    for(const selector of [".map-panel",".activity-panel"]){
-      const before=oldActivity.querySelector(selector),after=nextActivity.querySelector(selector);
-      if(before&&after)before.replaceWith(after);
-    }
+    oldActivity.querySelector(".activity-panel").replaceWith(nextActivity.querySelector(".activity-panel"));
     oldActivity.querySelector(".quick-chat-panel .panel-heading").replaceWith(nextActivity.querySelector(".quick-chat-panel .panel-heading"));
   }
   window.RadioChat?.setPreviewHidden(cleared.messages);
@@ -113,5 +111,15 @@
  main.addEventListener("pointermove",e=>{if(activeSplit&&activeSplit.pointer===e.pointerId)setSplit(activeSplit.id,splitValue(activeSplit.id,activeSplit.box,e.clientX,e.clientY));});
  for(const name of ["pointerup","pointercancel","lostpointercapture"])main.addEventListener(name,e=>{if(activeSplit&&activeSplit.pointer===e.pointerId){saveSplit(activeSplit.id);activeSplit=null;}});
  main.addEventListener("keydown",e=>{const h=e.target.closest("[data-split]");if(!h||!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key))return;e.preventDefault();const r=h.getBoundingClientRect(),box=h.parentElement.getBoundingClientRect();setSplit(h.dataset.split,splitValue(h.dataset.split,box,r.left+r.width/2,r.top+r.height/2)+(["ArrowRight","ArrowDown"].includes(e.key)?3:-3));saveSplit(h.dataset.split);});
- provider.subscribe(s=>{state=s;pruneCleared();window.RadioChat?.update(s);render()});provider.getState().then(s=>{state=s;window.RadioChat?.update(s);render()}).catch(err=>{console.error("state load failed",err);main.textContent="Waiting for local backend. Start Radio Bridge V2 to connect.";});
+ function acceptState(s){
+  state=s;pruneCleared();
+  window.RadioMapPreview.setState(s,provider.isConnected?.()??true);
+  window.RadioChat?.update(s);render();
+ }
+ provider.subscribe(acceptState);
+ provider.subscribeConnection?.(connected=>{if(state)window.RadioMapPreview.setState(state,connected);});
+ provider.getState().then(s=>{if(!state)acceptState(s);}).catch(err=>{
+  console.error("state load failed",err);
+  if(!state)main.textContent="Waiting for local backend. Start Radio Bridge V2 to connect.";
+ });
 })();

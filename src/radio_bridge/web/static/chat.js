@@ -157,7 +157,10 @@
    try{
      const {from,to}=mapMessageEndpoints(s,entry,prefs.mapLinks),view=window.RadioMapPreview;
      if(from&&prefs.mapFlash)view?.flashMessageStation?.(from);
-     if(from&&to&&from!==to&&prefs.mapPulse)view?.animateMessageLink?.(from,to);
+     const demo=entry.key===DEMO;
+     const direct=entry.message.dir==="rx"?entry.message.transport==="peer (test)":
+       (s.network?.peers||[]).some(p=>p.id===entry.message.to);
+     if(from&&to&&from!==to&&prefs.mapPulse&&(demo||direct))view?.animateMessageLink?.(from,to,demo?"reference":"direct");
    }catch(err){console.warn("Map message activity unavailable",err);}
  }
  function mapLinksHtml(){
