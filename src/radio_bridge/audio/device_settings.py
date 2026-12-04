@@ -11,6 +11,7 @@ class DeviceSelection:
     rate: int
     channels: int
     identifier: str | None = None
+    latency: str = "default"
 
     @classmethod
     def parse(cls, data):
@@ -24,7 +25,10 @@ class DeviceSelection:
             raise ValueError("Invalid device identifier")
         rate, channels = data.get("rate"), data.get("channels")
         DeviceFormat(0, rate, channels)
-        return cls(backend, name, rate, channels, identifier)
+        latency = data.get("latency", "default")
+        if latency not in ("default", "low"):
+            raise ValueError("Choose driver default or low latency")
+        return cls(backend, name, rate, channels, identifier, latency)
 
 
 class DeviceCatalog:
@@ -83,5 +87,5 @@ class DeviceCatalog:
         try:
             self._check(fmt, direction)
         except (ValueError, self.backend.PortAudioError) as exc:
-            raise AudioDeviceError(f"Saved {direction} format is unavailable. Refresh and choose a compatible format.") from exc
+            raise AudioDeviceError(f"Saved {direction} format is unavailable. Refresh and choose a compatible format. Backend: {exc}") from exc
         return fmt

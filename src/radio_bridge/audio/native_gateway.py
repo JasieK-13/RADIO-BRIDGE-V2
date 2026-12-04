@@ -121,7 +121,8 @@ class NativeGateway:
             if not io.stop.is_set():
                 self._worker_failure = "Audio device worker stopped unexpectedly"
         except Exception as exc:
-            self._worker_failure = str(exc) or type(exc).__name__
+            self._worker_failure = " · ".join([str(exc) or type(exc).__name__,
+                                               *getattr(exc, "__notes__", ())])
 
     async def _relay(self, adapter, io, seconds):
         deadline = self.clock() + seconds

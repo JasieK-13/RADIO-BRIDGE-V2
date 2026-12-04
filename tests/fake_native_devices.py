@@ -1,9 +1,7 @@
-"""Synthetic PortAudio-compatible devices for local native stream tests."""
+"""Synthetic PortAudio-compatible blocking devices for native stream tests."""
 from math import sin, pi
 from struct import pack, iter_unpack
-from threading import Event, Thread
 from time import monotonic
-from types import SimpleNamespace
 
 
 class FakeDevices:
@@ -22,6 +20,10 @@ class FakeDevices:
         self.non_silent_frames = 0
         self.closed = 0
         self.overflow = self.underflow = False
+        self.start_error = self.close_error = None
+        self.read_count = 0
+        self.read_backlog = []
+        self.opened = []
 
     def query_hostapis(self):
         return [{"name": self.host}]
@@ -46,46 +48,55 @@ class FakeDevices:
     def RawOutputStream(self, **kwargs):
         return self._stream("output", **kwargs)
 
-    def _stream(self, direction, callback, blocksize, channels, **kwargs):
+    def _stream(self, direction, blocksize, channels, latency="default", **kwargs):
         self._check(direction, channels=channels, **kwargs)
+        self.opened.append((direction, kwargs["device"], latency))
         backend = self
-        stop = Event()
-
-        def feed():
-            offset = 0
-            while not stop.is_set():
-                stamp = monotonic()
-                timing = SimpleNamespace(currentTime=stamp, inputBufferAdcTime=stamp - .020)
-                flags = SimpleNamespace(input_overflow=backend.overflow, output_underflow=backend.underflow)
-                if direction == "input":
-                    values = []
-                    for i in range(blocksize):
-                        scale = sin(2 * pi * 1000 * (offset + i) / backend.rate)
-                        values.extend(round(gain * scale) for gain in (10000, 2000)[:channels])
-                    callback(pack(f"={len(values)}h", *values), blocksize, timing, flags)
-                    offset += blocksize
-                else:
-                    data = bytearray(blocksize * channels * 2)
-                    callback(data, blocksize, timing, flags)
-                    peak = max(abs(value) for (value,) in iter_unpack("=h", data))
-                    backend.playback_peak = max(backend.playback_peak, peak)
-                    if peak > 100:
-                        backend.non_silent_frames += 1
-                stop.wait(.020)
-
-        thread = Thread(target=feed, daemon=True)
 
         class Stream:
-            @property
-            def active(self):
-                return thread.is_alive()
+            active = False
+            latency = .04
+            offset = 0
 
             def start(self):
-                thread.start()
+                if backend.start_error:
+                    raise backend.PortAudioError(*backend.start_error)
+                self.active = True
+                self.next_read = monotonic()
+
+            @property
+            def read_available(self):
+                if backend.read_backlog:
+                    return backend.read_backlog.pop(0)
+                return blocksize if monotonic() >= self.next_read else 0
+
+            @property
+            def write_available(self):
+                return blocksize * 2
+
+            def read(self, frames):
+                assert frames == blocksize
+                values = []
+                for i in range(frames):
+                    scale = sin(2 * pi * 1000 * (self.offset + i) / backend.rate)
+                    values.extend(round(gain * scale) for gain in (10000, 2000)[:channels])
+                self.offset += frames
+                self.next_read = monotonic() + .020
+                backend.read_count += 1
+                return pack(f"={len(values)}h", *values), backend.overflow
+
+            def write(self, data):
+                peak = max(abs(value) for (value,) in iter_unpack("=h", data))
+                backend.playback_peak = max(backend.playback_peak, peak)
+                if peak > 100:
+                    backend.non_silent_frames += 1
+                return backend.underflow
 
             def close(self, *, ignore_errors):
-                stop.set()
-                thread.join(1)
+                assert not ignore_errors
+                self.active = False
                 backend.closed += 1
+                if backend.close_error:
+                    raise backend.PortAudioError(*backend.close_error)
 
         return Stream()
