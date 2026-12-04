@@ -39,15 +39,16 @@ def read_wav(path, session, *, clock=monotonic):
         if source.getnchannels() != 1 or source.getsampwidth() != 2 or rate not in RATES:
             raise ValueError("Expected mono 16-bit PCM WAV at 8, 16 or 48 kHz")
         samples = rate * FRAME_MS // 1000
+        remaining = source.getnframes()
         sequence = 0
-        while True:
-            data = source.readframes(samples)
-            if not data:
-                break
-            if len(data) % 2:
-                raise ValueError("Truncated PCM sample")
+        while remaining:
+            count = min(samples, remaining)
+            data = source.readframes(count)
+            if len(data) != count * 2:
+                raise ValueError("Truncated PCM WAV")
             yield Frame(session, sequence, rate, data.ljust(samples * 2, b"\0"), clock())
             sequence += 1
+            remaining -= count
 
 class FrameBuffer:
     """Bounded FIFO for one local session; drop oldest on overflow.
