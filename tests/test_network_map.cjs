@@ -1,0 +1,91 @@
+const assert = require("node:assert/strict");
+const {project, preferences, matches, activityTracker, DEMO} =
+  require("../src/radio_bridge/web/static/network-map-model.js");
+
+const now = Date.parse("2026-12-04T12:00:00Z");
+const stamp = new Date(now).toISOString();
+const peer = {id: "PR-one", remote_id: "LOCAL-peer", name: "Duplicated label",
+  verified: true, enabled: true, status: "connected", link: "direct"};
+const fixture = {
+  station: {id: "LOCAL-home", name: "Home"},
+  stations: [
+    {id: "LOCAL-home", name: "Home", latitude: 1, longitude: 2},
+    {id: "STN-test", name: "Duplicated label", latitude: 3, longitude: 4, source: "fake"},
+    {id: "LOCAL-peer", name: "Merged copy", latitude: 5, longitude: 6, source: "shared"}
+  ],
+  network: {peers: [peer],
+    shared_stations: [{id: "LOCAL-peer", latitude: 5, longitude: 6, accuracy_m: 10000, updated_at: stamp}],
+    via: [{id: "LOCAL-remote", name: "Unobserved remote"}]},
+  links: [{from: "LOCAL-home", to: "STN-test"}, {from: "LOCAL-home", to: "LOCAL-peer"}]
+};
+const at = state => project(state, {now});
+const copy = () => structuredClone(fixture);
+const connected = at(fixture);
+assert.equal(connected.nodes.size, 3);
+assert.equal(connected.nodes.get("LOCAL-peer").location.kind, "area");
+assert.ok(connected.nodes.get("LOCAL-peer").location.bounds[0][0] < 5);
+assert.deepEqual(connected.links.map(l => l.to), ["LOCAL-peer"]);
+assert.deepEqual(connected.reference.map(l => l.to), ["STN-test"]);
+assert.equal(connected.nodes.has("LOCAL-remote"), false);
+assert.ok(matches(connected.nodes.get("STN-test"), "duplicated", "test"));
+assert.ok(matches(connected.nodes.get("LOCAL-peer"), "local-peer", "connected"));
+
+const offline = copy();
+offline.network.peers[0].status = "offline";
+offline.network.peers[0].link = null;
+assert.equal(at(offline).nodes.get("LOCAL-peer").status, "offline");
+assert.equal(at(offline).nodes.get("LOCAL-peer").location, null);
+assert.equal(at(offline).links.length, 0);
+const inconsistent = copy();
+inconsistent.network.peers[0].status = "offline";
+assert.equal(at(inconsistent).nodes.get("LOCAL-peer").status, "uncertain");
+const duplicate = copy();
+duplicate.network.peers.push({...peer, id: "PR-two"});
+assert.equal(at(duplicate).nodes.get("LOCAL-peer").status, "uncertain");
+assert.equal(at(duplicate).links.length, 0);
+duplicate.network.peers[1].status = "offline";
+duplicate.network.peers[1].link = null;
+assert.equal(at(duplicate).links.length, 1);
+const unverified = copy();
+unverified.network.peers[0].verified = false;
+assert.equal(at(unverified).nodes.has("LOCAL-peer"), false);
+const missing = copy();
+missing.network.shared_stations = [];
+assert.equal(at(missing).nodes.get("LOCAL-peer").location, null);
+assert.equal(at(missing).links.length, 1);
+assert.equal(project(fixture,{now: now + 900000}).nodes.get("LOCAL-peer").location, null);
+assert.equal(project(fixture,{now, fresh:false}).links.length, 0);
+assert.deepEqual(DEMO, {rx:30000, tx:15000, estimate:7000});
+assert.deepEqual(preferences({layers:{rx:false, invalid:true}, filter:"test"}),
+  {layers:{...preferences().layers, rx:false}, filter:"test"});
+assert.deepEqual(preferences(JSON.parse(JSON.stringify(preferences({filter:"unavailable",layers:{tx:true}})))),
+  preferences({filter:"unavailable",layers:{tx:true}}));
+
+const tracker = activityTracker();
+const initial = copy();
+initial.messages = [{id:1, time:stamp, from:"Old", transport:"peer (test)"}];
+assert.deepEqual(tracker.update(initial, at(initial), now), []);
+const next = copy();
+next.messages = [...initial.messages, {id:2, time:stamp, from_id:"LOCAL-peer", transport:"peer (test)", text:"private"}];
+next.outbox = [{id:3,to:"PR-one",time:stamp,status:"Queued to peer link (test; no receipt)",text:"private"},
+  {id:4,to:"LOCAL-peer",time:stamp,status:"Local draft — not sent"}];
+const events = tracker.update(next, at(next), now + 10);
+assert.equal(events.length, 2);
+assert.ok(events.some(r => r.text.startsWith("Message received")));
+assert.ok(events.some(r => r.text.startsWith("Message queued")));
+assert.equal(JSON.stringify(events).includes("private"), false);
+assert.equal(tracker.update(next, at(next), now + 20).length, 2);
+offline.messages = next.messages;
+offline.outbox = next.outbox;
+assert.equal(tracker.update(offline, at(offline), now + 30)[0].kind, "connection");
+assert.equal(tracker.update(next, at(next), now + 40)[0].text, "Duplicated label · connected");
+tracker.update(next, project(next,{now,fresh:false}), now + 50);
+next.messages.push({id:5,time:stamp,from:"During disconnect",transport:"peer (test)"});
+assert.equal(tracker.update(next, at(next), now + 60).length, 4);
+for(let n=6;n<150;n++){
+  next.messages=[{id:n,time:stamp,from:"Burst",transport:"peer (test)"}];
+  tracker.update(next, at(next), now + n + 100);
+}
+assert.equal(tracker.update(next, at(next), now + 250).length, 100);
+assert.equal(tracker.update(next, at(next), now + 301000).length, 0);
+console.log("Network map projection, consent, filtering and bounded activity assertions passed");
