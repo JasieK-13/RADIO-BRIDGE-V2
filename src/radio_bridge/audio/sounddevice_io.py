@@ -15,6 +15,29 @@ class AudioDeviceError(RuntimeError):
     """Unavailable device, stream discontinuity, or invalid device data."""
 
 
+def device_to_mono(data, channels):
+    samples = array("h")
+    samples.frombytes(data)
+    if channels == 2:
+        pairs = iter(samples)
+        samples = array("h", ((left + right) // 2 for left, right in zip(pairs, pairs)))
+    if byteorder != "little":
+        samples.byteswap()
+    return samples.tobytes()
+
+
+def mono_to_device(data, channels):
+    if channels == 1 and byteorder == "little":
+        return data
+    samples = array("h")
+    samples.frombytes(data)
+    if byteorder != "little":
+        samples.byteswap()
+    if channels == 2:
+        samples = array("h", (value for sample in samples for value in (sample, sample)))
+    return samples.tobytes()
+
+
 @dataclass(frozen=True)
 class DeviceFormat:
     device: int
@@ -69,15 +92,7 @@ class SoundDeviceSource:
                 if len(data) != fmt.samples * fmt.channels * 2:
                     raise AudioDeviceError("Incomplete audio input block")
 
-                samples = array("h")
-                samples.frombytes(data)
-                if fmt.channels == 2:
-                    interleaved = iter(samples)
-                    samples = array("h", ((left + right) // 2 for left, right in
-                                          zip(interleaved, interleaved)))
-                if byteorder != "little":
-                    samples.byteswap()
-                yield Frame(session, sequence, fmt.rate, samples.tobytes(), captured_at)
+                yield Frame(session, sequence, fmt.rate, device_to_mono(data, fmt.channels), captured_at)
 
 
 class SoundDeviceSink:
@@ -98,15 +113,7 @@ class SoundDeviceSink:
     def write(self, frame: Frame) -> None:
         if self._stream is None or frame.session != self._session or frame.rate != self._format.rate:
             raise ValueError("Expected the active output session and exact device sample rate")
-        data = frame.data
-        if self._format.channels == 2 or byteorder != "little":
-            samples = array("h")
-            samples.frombytes(data)
-            if byteorder != "little":
-                samples.byteswap()
-            if self._format.channels == 2:
-                samples = array("h", (value for sample in samples for value in (sample, sample)))
-            data = samples.tobytes()
+        data = mono_to_device(frame.data, self._format.channels)
         try:
             if self._stream.write(data):
                 raise AudioDeviceError("Audio output underflow")

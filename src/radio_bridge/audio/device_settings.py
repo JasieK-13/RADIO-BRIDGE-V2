@@ -1,0 +1,87 @@
+"""Discover and resolve explicit station audio preferences via PortAudio."""
+from dataclasses import asdict, dataclass
+
+from .sounddevice_io import AudioDeviceError, DeviceFormat, DEVICE_RATES
+
+
+@dataclass(frozen=True)
+class DeviceSelection:
+    backend: str
+    name: str
+    rate: int
+    channels: int
+    identifier: str | None = None
+
+    @classmethod
+    def parse(cls, data):
+        if not isinstance(data, dict):
+            raise ValueError("Select an audio device and format")
+        backend, name = data.get("backend"), data.get("name")
+        identifier = data.get("identifier")
+        if not all(isinstance(v, str) and 0 < len(v) <= 512 for v in (backend, name)):
+            raise ValueError("An exact audio backend and device name are required")
+        if identifier is not None and (not isinstance(identifier, str) or not 0 < len(identifier) <= 512):
+            raise ValueError("Invalid device identifier")
+        rate, channels = data.get("rate"), data.get("channels")
+        DeviceFormat(0, rate, channels)
+        return cls(backend, name, rate, channels, identifier)
+
+
+class DeviceCatalog:
+    """Indexes are valid only for one enumeration. PortAudio has no portable ID."""
+
+    def __init__(self, backend=None):
+        if backend is None:
+            try:
+                import sounddevice as backend
+            except (ImportError, OSError) as exc:
+                raise AudioDeviceError("Optional sounddevice/PortAudio backend is unavailable") from exc
+        self.backend = backend
+
+    def _devices(self, direction):
+        try:
+            hosts = self.backend.query_hostapis()
+            devices = self.backend.query_devices()
+        except self.backend.PortAudioError as exc:
+            raise AudioDeviceError("Audio device enumeration failed") from exc
+        for index, device in enumerate(devices):
+            if device[f"max_{direction}_channels"]:
+                yield index, hosts[device["hostapi"]]["name"], device
+
+    def _check(self, fmt, direction):
+        getattr(self.backend, f"check_{direction}_settings")(**fmt.parameters())
+
+    def discover(self, direction):
+        rows = []
+        devices = list(self._devices(direction))
+        for index, host, device in devices:
+            formats = []
+            for rate in DEVICE_RATES:
+                for channels in range(1, min(2, device[f"max_{direction}_channels"]) + 1):
+                    try:
+                        self._check(DeviceFormat(index, rate, channels), direction)
+                    except (ValueError, self.backend.PortAudioError):
+                        continue
+                    selection = DeviceSelection(host, device["name"], rate, channels, device.get("identifier"))
+                    formats.append(asdict(selection))
+            rows.extend(formats)
+        # An ambiguous pair is unusable even when its formats happen to differ.
+        return [row for row in rows if len(self._matches(DeviceSelection(**row), devices)) == 1]
+
+    @staticmethod
+    def _matches(selection, devices):
+        return [index for index, host, device in devices
+                if selection.backend == host and (
+                    selection.identifier == device.get("identifier") if selection.identifier is not None
+                    else selection.name == device["name"])]
+
+    def resolve(self, selection, direction):
+        matches = self._matches(selection, self._devices(direction))
+        if len(matches) != 1:
+            raise AudioDeviceError(f"Saved {direction} device is missing or ambiguous. Refresh and choose it again.")
+        fmt = DeviceFormat(matches[0], selection.rate, selection.channels)
+        try:
+            self._check(fmt, direction)
+        except (ValueError, self.backend.PortAudioError) as exc:
+            raise AudioDeviceError(f"Saved {direction} format is unavailable. Refresh and choose a compatible format.") from exc
+        return fmt

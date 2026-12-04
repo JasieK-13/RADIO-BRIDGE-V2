@@ -72,6 +72,9 @@ class NativeVoiceAdapter:
         self._assembler = VoiceBlockAssembler(self._session)
         self._used_tx = True
 
+    def check_active(self) -> None:
+        self._active_lease()
+
     def write(self, frame: Frame) -> None:
         lease = self._active_lease()
         if self._assembler is None:
