@@ -251,3 +251,11 @@ Testing builds only; not for production.
 - Verified: Windows and Linux binaries serve the new `event-view.js` page; tarball extracts, `sha256sum -c` passes and the binary runs; AppImage and .deb answer `--help`; page 200 on 127.0.0.1 and 192.168.1.45; auth matrix (401 without, 200 with, 401 wrong, 200 trusted) on a test port. Not verified: a real WAN request (no hairpin NAT on the router) and the acoustic voice path. Testing builds only; not for production.
 
 
+
+**Testing build v0.1.0-testing.20261203 (2026-12-03, develop 8241f0c, page commit bb27015):** pre-release published at https://github.com/JasieK-13/RADIO-BRIDGE-V2/releases/tag/v0.1.0-testing.20261203. It includes packet sync (#23): durable presence with `since`/`last_seen_at`/`link`/`hops`, pin-conflict refusal, verified-only explicit per-peer location and peer-list sharing, 10 km default coarsening, 900 s expiry, and control-port auto-selection.
+- Windows exe: `radio-bridge-windows.exe` (26,814,652 bytes), SHA-256 `645e98cf5df093e63c10776d52033cf657a029d970d6c9a7575d2765973d75f5`
+- Linux AppImage: `radio-bridge-0.1.0-x86_64.AppImage` (27,572,728 bytes), SHA-256 `613785a3613f3520aa896a3fe113e5a915934c1621e856edca64cc4b3950ed07`
+- Linux .deb: `radio-bridge_0.1.0_amd64.deb` (26,447,860 bytes), SHA-256 `3697d85d7cbfce696b67fa54d32265f44a4ca69d7852e7d6062bda3a7811380a`
+- Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,607,982 bytes), SHA-256 `d8a2e553e54b728277c2cd80112dd0ee2c1c8d0588dfc5465b0d1522b1931ac8`
+- Linux one-file binary: `radio-bridge` (26,824,760 bytes), SHA-256 `ea16b17f4896af701483d16155d1b45000721dac386de4d33772e26ee4208c9f`
+- Verified: the Linux binary was built in an Ubuntu 22.04 container (glibc 2.35, Python 3.12) and passed its status-endpoint smoke test; the .deb data.tar contains that exact binary size; the AppImage is a valid ELF with a squashfs payload; the tarball's `radio-bridge.sha256` matches. Live deployment: box at `bb27015`, home and box both ticked for per-peer location, home shows `universal-box +/-10000.0m link=direct hops=0`, box shows `SILVA-STATION +/-20000.0m`. Not verified: launching the AppImage/.deb on a real Linux desktop, a real WAN transfer (no hairpin), and the acoustic voice path. Testing builds only; not for production. Issue #23 closed.
