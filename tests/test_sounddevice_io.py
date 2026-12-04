@@ -133,3 +133,21 @@ def test_device_failure_faults_pipeline_and_closes_all_streams(failure):
     assert pipeline.capture() and pipeline.play()
     pipeline.stop()
     assert all(stream.closed for _, _, stream in backend.streams)
+
+
+@pytest.mark.parametrize("mode, expected_streams", [("tone", ["output"]), ("cable", ["input", "output"])])
+def test_manual_check_uses_only_explicit_simulated_devices(monkeypatch, mode, expected_streams):
+    import runpy
+    import sys
+    from pathlib import Path
+
+    backend = SimulatedPortAudio()
+    backend.query_devices = lambda index, kind: {"name": f"fake {kind} {index}"}
+    monkeypatch.setitem(sys.modules, "sounddevice", backend)
+    monkeypatch.setattr("builtins.input", lambda _: "YES")
+    script = Path(__file__).resolve().parents[1] / "tools" / "check_native_audio.py"
+    monkeypatch.setattr(sys, "argv", [str(script), mode, "--input", "3", "--output", "9"])
+    runpy.run_path(str(script), run_name="__main__")
+    assert [direction for direction, _, _ in backend.streams] == expected_streams
+    assert len(backend.writes) == 100
+    assert all(stream.closed for _, _, stream in backend.streams)
