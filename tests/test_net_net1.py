@@ -810,6 +810,11 @@ class Instance:
         self.proc = None
         self.base = "http://127.0.0.1:%d" % ui_port
 
+    def command(self):
+        return [sys.executable, "-m", "radio_bridge", "--port", str(self.ui_port),
+                "--net-port", str(self.net_port), "--net-bind", "127.0.0.1",
+                "--no-upnp", "--no-udp-path"]
+
     def start(self):
         env = dict(os.environ)
         env["RADIO_BRIDGE_DATA_DIR"] = str(self.data_dir)
@@ -821,9 +826,7 @@ class Instance:
             env["RADIO_BRIDGE_NET_PROTOCOL"] = str(self.protocol_version)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.proc = subprocess.Popen(
-            [sys.executable, "-m", "radio_bridge", "--port", str(self.ui_port),
-             "--net-port", str(self.net_port), "--net-bind", "127.0.0.1",
-             "--no-upnp", "--no-udp-path"],
+            self.command(),
             cwd=str(ROOT), env=env, stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self._wait_ready()

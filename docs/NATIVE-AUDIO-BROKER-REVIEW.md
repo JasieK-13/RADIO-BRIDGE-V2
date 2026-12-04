@@ -24,6 +24,14 @@ From `728aecc`, recover the pure stereo-to-mono helper in `capture_bench.py`, ex
 
 The smallest shared implementation is a generation-checked owner lease in the existing broker, with browser and in-process fake-client compatibility tests agreed with Silvasta. Keep the device adapter and physical validation as a later step.
 
+## Approved ownership integration
+
+Owner confirmed Silvasta's approval in this session. The prerequisite CI-only branch `fix/local-ci-auto-port` was published at `bd97ee17dcaddc4d110f8bb17006f5c0c163209c` before shared edits. The workflow audit found only pushes to develop/main and pull requests; the connector returned no push run for this commit. No PR was opened. Native Python 3.12 was unavailable; the fixture passed on Python 3.11.1 and with emulated 3.12 close semantics.
+
+The approved shared delta is a generation-specific owner token, the native in-process broker port, and existing browser participation in the same lease. Existing routing, trust, half-duplex, wire format and deadlines are unchanged. A native lease identifies the selected link object and is invalid on route loss or replacement. The browser retains its existing route reselection behavior. The test-only driver is under tests and is absent from the application build. Roll back this slice by reverting its two scoped production/test changes together.
+
+Gate on Windows Python 3.11.1: 19 passed in 20.33 seconds. The first run sent exact PCM but its six-second test wait was shorter than the existing reconnect backoff after an early WinError 64. The rerun used a bounded 25-second reconnect wait and passed without a production transport change. Existing WebSocket voice/text, competing native and browser sessions, stale tokens, stale PCM and cleanup also passed.
+
 ## Verification
 
 Windows Python 3.11.1, pytest 9.0.2. All 23 focused audio tests passed. The bounded full suite on the native audio branch passed all 153 tests in 65.38 seconds, including the existing browser-driven bidirectional TLS voice and text test. The existing Starlette/AnyIO deprecation warning remains. The new browser-free path was exercised against the mock brokers. No hosted CI, native devices or visual changes were exercised.

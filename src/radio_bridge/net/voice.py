@@ -4,12 +4,21 @@ import base64
 import time
 import uuid
 from collections import deque
+from dataclasses import dataclass
+
+from ..audio.voice_adapter import ReceivedBlock
 
 CAP = "voice_pcm1"
 BLOCK = 1280  # 16 kHz mono s16le, 40 ms
 MAX_AGE = .20
 GAP = .45
 MAX_CALL = 60
+
+
+@dataclass(eq=False, frozen=True)
+class VoiceLease:
+    kind: str
+    link: object = None
 
 def valid_voice(m):
     if type(m.get("seq")) is not int or m["seq"] < 0:
@@ -97,14 +106,13 @@ class Voice:
             return self.manager.links.get(peer)
         return None
 
-    def select(self, peer, dest):
-        self.stop_tx()
+    def _select(self, peer, dest):
+        self._stop_tx()
         self.stop_rx()
         self.selected = (peer, dest) if self.route(peer, dest) else None
         self.error = "" if self.selected else "Choose a connected, verified voice peer."
 
-    def start_tx(self):
-        self.tick()
+    def _start_tx(self):
         if self.tx or self.rx or not self.selected:
             self.error = "Voice busy or no peer selected."
             return False
@@ -119,16 +127,15 @@ class Voice:
         self.error = ""
         return True
 
-    def feed(self, raw):
-        self.tick()
+    def _feed(self, raw):
         if not self.tx or len(raw) != BLOCK:
-            return
+            return False
         link, dest, call = self.tx
         self.tx_last = time.monotonic()
-        link.send_voice({"type":"VOICE","session":link.session,"kind":"data","call":call,
-                         "to":dest,"pcm":base64.b64encode(raw).decode("ascii")})
+        return link.send_voice({"type":"VOICE","session":link.session,"kind":"data","call":call,
+                                "to":dest,"pcm":base64.b64encode(raw).decode("ascii")})
 
-    def stop_tx(self):
+    def _stop_tx(self):
         if self.tx:
             link, dest, call = self.tx
             self.tx = None
@@ -142,13 +149,17 @@ class Voice:
 
     def tick(self):
         now = time.monotonic()
+        if self.owner and self.owner.kind == "native" and (
+                not self.selected or self.route(*self.selected) is not self.owner.link):
+            self.detach()
+            return
         if self.selected and not self.route(*self.selected):
-            self.stop_tx()
+            self._stop_tx()
             self.stop_rx()
             self.selected = None
         if self.tx and (not self.trusted(self.tx[0]) or
                         now-self.tx_last > GAP or now-self.tx_started > MAX_CALL):
-            self.stop_tx()
+            self._stop_tx()
         if self.rx and (not self.trusted(self.rx[0]) or
                         now-self.rx_last > GAP or now-self.rx_started > MAX_CALL):
             self.stop_rx()
@@ -188,7 +199,8 @@ class Voice:
             self.rx = key
             self.rx_started = now
         self.rx_last = now
-        self.audio.append((now, base64.b64decode(m["pcm"], validate=True)))
+        self.audio.append(ReceivedBlock(m["call"], m["seq"], now,
+                                        base64.b64decode(m["pcm"], validate=True)))
 
     def status(self):
         self.tick()
@@ -197,30 +209,73 @@ class Voice:
                 "selected":list(self.selected) if self.selected else None}
 
     def detach(self):
-        self.stop_tx()
+        self.owner = None
+        self._stop_tx()
         self.stop_rx()
         self.selected = None
         self.relay = False
-        self.owner = None
+
+    def _claim(self, kind, link=None):
+        self.tick()
+        if self.owner is not None:
+            return None
+        self.owner = VoiceLease(kind, link)
+        return self.owner
+
+    def acquire(self, peer, destination):
+        link = self.route(peer, destination)
+        if link is None:
+            return None
+        lease = self._claim("native", link)
+        if lease is not None:
+            self._select(peer, destination)
+        return lease
+
+    def active(self, lease):
+        self.tick()
+        return lease is not None and lease is self.owner
+
+    def begin_tx(self, lease):
+        return self.active(lease) and self._start_tx()
+
+    def send(self, lease, pcm):
+        return self.active(lease) and self._feed(pcm)
+
+    def end_tx(self, lease):
+        if self.active(lease):
+            self._stop_tx()
+
+    def receive(self, lease):
+        if self.active(lease):
+            now = time.monotonic()
+            while self.audio:
+                block = self.audio.popleft()
+                if 0 <= now - block.received_at < MAX_AGE:
+                    return block
+        return None
+
+    def release(self, lease):
+        if lease is not None and lease is self.owner:
+            self.detach()
 
     async def browser(self, ws):
-        if self.owner is not None:
+        lease = self._claim("browser")
+        if lease is None:
             await ws.close(code=1008)
             return
-        self.owner = ws
         try:
             await ws.accept()
             async def receive():
                 import json
                 while True:
                     m = await ws.receive()
-                    if m["type"] == "websocket.disconnect":
+                    if m["type"] == "websocket.disconnect" or not self.active(lease):
                         return
                     raw = m.get("bytes")
                     if raw is not None:
                         if len(raw) != BLOCK:
                             return
-                        self.feed(raw)
+                        self.send(lease, raw)
                         continue
                     try:
                         txt = m.get("text","")
@@ -233,24 +288,23 @@ class Voice:
                         return
                     action = cmd.get("action")
                     if action == "select":
-                        self.select(cmd.get("peer"),cmd.get("to"))
+                        self._select(cmd.get("peer"),cmd.get("to"))
                     elif action == "start":
-                        self.start_tx()
+                        self.begin_tx(lease)
                     elif action == "stop":
-                        self.stop_tx()
+                        self.end_tx(lease)
                     elif action == "relay":
                         self.relay = cmd.get("enabled") is True
             async def send():
                 last = None
-                while True:
+                while self.active(lease):
                     status = self.status()
                     if status != last:
                         await asyncio.wait_for(ws.send_json(status),.5)
                         last = status
-                    if self.audio:
-                        stamp, data = self.audio.popleft()
-                        if time.monotonic()-stamp <= MAX_AGE:
-                            await asyncio.wait_for(ws.send_bytes(data),.5)
+                    block = self.receive(lease)
+                    if block is not None:
+                        await asyncio.wait_for(ws.send_bytes(block.pcm),.5)
                     else:
                         await asyncio.sleep(.02)
             tasks = [asyncio.create_task(receive()),asyncio.create_task(send())]
@@ -261,7 +315,7 @@ class Voice:
                     task.cancel()
                 await asyncio.gather(*tasks,return_exceptions=True)
         finally:
-            self.detach()
+            self.release(lease)
             try:
                 await ws.close()
             except Exception:

@@ -39,27 +39,26 @@ def test_voice_schema():
 
 def test_ptt_release_and_no_recording():
     v,a,b=fixture()
-    v.select("p1",None)
-    assert v.start_tx()
-    v.feed(bytes(BLOCK))
+    lease=v.acquire("p1",None)
+    assert v.begin_tx(lease)
+    v.send(lease,bytes(BLOCK))
     assert a.sent[-1]["kind"]=="data"
-    v.stop_tx()
+    v.end_tx(lease)
     assert a.sent[-1]["kind"]=="end"
     assert not v.status()["tx"]
-    v.feed(bytes(BLOCK))
+    v.send(lease,bytes(BLOCK))
     assert len(a.sent)==2
 
 def test_only_explicit_verified_rx_and_no_feedback():
     v,a,b=fixture()
     v.incoming(a,frame())
     assert not v.rx
-    v.owner=object()
-    v.select("p1",None)
+    lease=v.acquire("p1",None)
     v.incoming(b,frame())
     assert not v.rx
     v.incoming(a,frame())
     assert v.status()["rx"] and len(v.audio)==1
-    assert not v.start_tx()
+    assert not v.begin_tx(lease)
     v.incoming(a,frame(kind="end",pcm=""))
     assert not v.rx and not v.audio
     v.incoming(a,frame())
@@ -67,12 +66,12 @@ def test_only_explicit_verified_rx_and_no_feedback():
 
 def test_timeout_and_trust_revocation():
     v,a,b=fixture()
-    v.select("p1",None)
-    assert v.start_tx()
+    lease=v.acquire("p1",None)
+    assert v.begin_tx(lease)
     v.tx_last=time.monotonic()-GAP-1
     v.tick()
     assert not v.tx
-    assert v.start_tx()
+    assert v.begin_tx(lease)
     v.manager.peers["p1"]["verified"]=False
     v.tick()
     assert not v.tx and not v.selected
@@ -92,9 +91,8 @@ def test_relay_opt_in_and_no_origin_spoof():
 
 def test_via_hub_requires_correct_route():
     v,a,b=fixture()
-    v.owner=object()
     v.manager._via={"p1":[{"id":"C","name":"C"}]}
-    v.select("p1","C")
+    assert v.acquire("p1","C")
     v.incoming(b,frame(to="LOCAL",origin="C"))
     assert not v.rx
     v.incoming(a,frame(to="LOCAL",origin="C"))
@@ -150,6 +148,41 @@ def test_voice_invalid_outbound_frame_not_queued():
     assert not l._voice_queue and l.sent_seq==0
 
 
+def test_link_replacement_and_stale_callbacks_preserve_new_lease():
+    v, original, _ = fixture()
+    old = v.acquire("p1", None)
+    assert v.begin_tx(old)
+    assert v.acquire("p1", None) is None
+    replacement = Peer("p1", "A")
+    v.manager.links["p1"] = replacement
+    fresh = v.acquire("p1", None)
+    assert fresh and fresh is not old
+    assert not v.begin_tx(old)
+    assert not v.send(old, bytes(BLOCK))
+    assert v.receive(old) is None
+    v.release(old)
+    assert v.active(fresh)
+    assert v.begin_tx(fresh)
+    v.end_tx(old)
+    assert v.send(fresh, bytes(BLOCK))
+    assert len(replacement.sent) == 1
+    assert original.sent[-1]["kind"] == "end"
+    v.release(fresh)
+    assert not v.owner and not v.tx and not v.audio
+
+
+def test_broker_drops_stale_blocks_before_playout():
+    from dataclasses import replace
+
+    v, peer, _ = fixture()
+    lease = v.acquire("p1", None)
+    v.incoming(peer, frame())
+    v.audio[0] = replace(v.audio[0], received_at=time.monotonic() - 1)
+    assert v.receive(lease) is None
+    v.incoming(peer, frame())
+    assert v.receive(lease).pcm == bytes(BLOCK)
+
+
 def test_blocked_voice_routes_explain_reason_without_bypassing_trust():
     v,a,b=fixture()
     v.manager.peers["p1"]["verified"]=False
@@ -158,8 +191,7 @@ def test_blocked_voice_routes_explain_reason_without_bypassing_trust():
     blocked={p["peer"]:p["reason"] for p in v.status()["blocked"]}
     assert "Verify fingerprint" in blocked["p1"]
     assert "update" in blocked["p2"]
-    v.select("p1",None)
-    assert not v.start_tx()
+    assert v.acquire("p1",None) is None
     v.manager.peers["p1"]["verified"]=True
     assert [r["peer"] for r in v.routes()]==["p1"]
     assert [r["peer"] for r in v.status()["blocked"]]==["p2"]
