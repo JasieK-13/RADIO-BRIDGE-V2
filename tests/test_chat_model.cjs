@@ -148,7 +148,7 @@ function runMap(source){
  let n=0;const check=(ok,msg)=>{if(!ok)throw Error(msg);n++;};
  let now=0,nextId=0;const frames=new Map(),timers=new Map(),markers=["A","B"].map(id=>({dataset:{rbMessageStation:id},lit:false,classList:{toggle(k,v){markers.find(m=>m.dataset.rbMessageStation===id).lit=v;}}}));
  const listeners={};
- const window={performance:{now:()=>now},requestAnimationFrame(fn){const id=++nextId;frames.set(id,fn);return id;},cancelAnimationFrame(id){frames.delete(id);},setTimeout(fn,ms){const id=++nextId;timers.set(id,{fn,at:now+ms});return id;},clearTimeout(id){timers.delete(id);}};
+ const window={RadioNetworkMap:require("../src/radio_bridge/web/static/network-map-model.js"),performance:{now:()=>now},requestAnimationFrame(fn){const id=++nextId;frames.set(id,fn);return id;},cancelAnimationFrame(id){frames.delete(id);},setTimeout(fn,ms){const id=++nextId;timers.set(id,{fn,at:now+ms});return id;},clearTimeout(id){timers.delete(id);}};
  const document={hidden:false,querySelectorAll(){return markers;},addEventListener(k,fn){listeners[k]=fn;}};
  new Function("window","document",source)(window,document);const a=window.RadioMapPreview;
  function advance(t){while(timers.size){const [id,item]=[...timers].sort((a,b)=>a[1].at-b[1].at)[0];if(item.at>t)break;timers.delete(id);now=item.at;item.fn();}now=t;}

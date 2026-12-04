@@ -92,6 +92,22 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;padd
 .map-panel .map-layers{margin:4px 0;gap:2px 8px;font-size:11px}
 .map-panel .map-link-readout{flex:none;max-height:42px;overflow:auto;margin:2px 0}
 .map-panel>small{font-size:10px;line-height:1.2}
+.map-toolbar{display:flex;align-items:center;justify-content:space-between;gap:6px;flex:none}
+.map-toolbar button{padding:2px 7px;min-height:22px;white-space:nowrap}
+.rb-monitor-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rb-monitor-controls label{margin:0}
+.rb-monitor-controls input[type=search]{width:min(180px,100%)}
+.rb-network-stations,.rb-network-activity{list-style:none;padding:0;margin:6px 0;max-height:155px;overflow:auto}
+.rb-network-stations li,.rb-network-activity li{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;padding:3px 0;border-bottom:1px solid var(--edge,#aaa)}
+.rb-network-stations button{min-height:22px;padding:1px 6px}
+.rb-network-activity time{font-variant-numeric:tabular-nums}
+.rb-station-details{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px;margin:4px 0}
+.rb-station-details dt{font-weight:bold}
+.rb-station-details dd{margin:0;overflow-wrap:anywhere}
+.rb-network-area{cursor:pointer}
+.rb-network-area.rb-message-flashing,.rb-message-flashing>.rb-network-area{stroke:var(--rb-map-flash-color,#f4ad23);stroke-width:4;stroke-opacity:1}
+[data-layer=stations] [role=button]{cursor:pointer}
+[data-layer=stations] [role=button]:focus,.rb-network-area:focus{outline:2px solid #315b89;outline-offset:2px}
 .lower-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:9px;min-height:0;min-width:0;overflow:hidden;padding-top:5px}
 .lower-grid .activity-panel,.lower-grid .data-grid .panel{display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .lower-grid .data-grid{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(2,minmax(0,1fr));gap:9px;min-height:0;min-width:0}
