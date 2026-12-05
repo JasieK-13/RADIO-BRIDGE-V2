@@ -23,12 +23,13 @@ function runTests(source){
  a.api.setWindow("tools",{x:10,y:20,w:300,h:250});
  a.api.setSplit("radio",32);
  a.api.setSplit("map",999);
- check(a.api.split("map")===82,"split clamp");
+ check(a.api.split("map")===90,"map split clamps to 90 percent");
  let b=boot(a.data());
  check(b.document.documentElement.dataset.theme==="dark","theme persisted");
  check(b.api.windowRect("settings").w===650&&b.api.windowRect("settings").x===80,"settings geometry persisted");
  check(b.api.windowRect("tools").y===20&&b.api.windowRect("tools").h===250,"independent geometry");
  check(b.api.split("radio")===32,"split persisted");
+ check(b.api.split("map")===90,"90 percent map split persists");
  b.api.setTheme("system");
  check(b.document.documentElement.dataset.theme==="light","system light");
  b.changeSystem(true);
