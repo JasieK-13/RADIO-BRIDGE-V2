@@ -17,13 +17,38 @@ MAX_AGE = .15
 class AudioStats:
     def __init__(self):
         self._lock = Lock()
-        self._values = Counter(dict(captured=0, played=0, dropped=0, stale=0, underruns=0, overruns=0))
+        self._values = Counter(dict(
+            captured=0, played=0, dropped=0, stale=0, underruns=0, overruns=0,
+            queue_admitted=0, queue_dequeued=0, queue_evicted=0, queue_stale=0,
+            queue_stale_admission=0, queue_stale_expired=0,
+            queue_shutdown_cleared=0, queue_shutdown_rejected=0, queue_call_cleared=0,
+            queue_depth=0, queue_peak=0, driver_underruns=0, empty_playout=0,
+            device_waits=0,
+        ))
         self._peak = 0
         self._rms = None
+        self._playout_age = self._playout_max_age = None
 
-    def count(self, key):
+    def count(self, key, amount=1):
         with self._lock:
-            self._values[key] += 1
+            self._values[key] += amount
+
+    def queue_event(self, key, depth, amount=1):
+        with self._lock:
+            self._values[key] += amount
+            self._values["queue_depth"] = depth
+            self._values["queue_peak"] = max(self._values["queue_peak"], depth)
+            if key == "queue_evicted":
+                self._values["dropped"] += amount
+            elif key in ("queue_stale_admission", "queue_stale_expired"):
+                self._values["queue_stale"] += amount
+                self._values["stale"] += amount
+
+    def record_playout(self, projected_age):
+        with self._lock:
+            self._values["played"] += 1
+            self._playout_age = round(projected_age * 1000, 2)
+            self._playout_max_age = max(self._playout_max_age or 0, self._playout_age)
 
     def measure(self, frame):
         samples = samples_le(frame.data)
@@ -35,37 +60,48 @@ class AudioStats:
 
     def snapshot(self):
         with self._lock:
-            return dict(self._values, peak=self._peak, rms_dbfs=self._rms)
+            return dict(self._values, peak=self._peak, rms_dbfs=self._rms,
+                        playout_age_ms=self._playout_age, playout_max_age_ms=self._playout_max_age)
 
 
 class Mailbox:
     def __init__(self, stats, clock=monotonic):
         self._lock = Lock()
         self._frames = deque(maxlen=4)
+        self._closed = False
         self._stats = stats
         self._clock = clock
 
     def put(self, frame):
         with self._lock:
+            if self._closed:
+                self._stats.queue_event("queue_shutdown_rejected", 0)
+                return
             if not 0 <= self._clock() - frame.captured_at < MAX_AGE:
-                self._stats.count("stale")
+                self._stats.queue_event("queue_stale_admission", len(self._frames))
                 return
             if len(self._frames) == self._frames.maxlen:
-                self._stats.count("dropped")
+                self._stats.queue_event("queue_evicted", len(self._frames))
             self._frames.append(frame)
+            self._stats.queue_event("queue_admitted", len(self._frames))
 
     def take(self):
         with self._lock:
             while self._frames:
                 frame = self._frames.popleft()
                 if 0 <= self._clock() - frame.captured_at < MAX_AGE:
+                    self._stats.queue_event("queue_dequeued", len(self._frames))
                     return frame
-                self._stats.count("stale")
+                self._stats.queue_event("queue_stale_expired", len(self._frames))
         return None
 
-    def clear(self):
+    def clear(self, *, shutdown=False):
         with self._lock:
+            count = len(self._frames)
             self._frames.clear()
+            self._closed |= shutdown
+            event = "queue_shutdown_cleared" if shutdown else "queue_call_cleared"
+            self._stats.queue_event(event, 0, count)
 
 
 @dataclass
@@ -152,7 +188,7 @@ class NativeGateway:
             self._status, self._error = "fault", str(exc)
         finally:
             io.stop.set()
-            io.frames.clear()
+            io.frames.clear(shutdown=True)
             adapter.stop()
 
     async def stop(self):

@@ -43,8 +43,14 @@
   function statusText(){
     const s=snapshot.session;
     const level=s.rms_dbfs==null?"":", RMS "+s.rms_dbfs.toFixed(1)+" dBFS, peak "+s.peak;
+    const queue=s.queue_admitted==null?"":"Queue depth "+s.queue_depth+", peak "+s.queue_peak+
+      ", admitted "+s.queue_admitted+", evicted "+s.queue_evicted+", stale "+s.queue_stale+
+      ", cleared on stop "+s.queue_shutdown_cleared+", cleared on call change "+s.queue_call_cleared;
+    const age=s.playout_age_ms==null?"":"Local estimated playout age "+s.playout_age_ms+
+      " ms, maximum "+s.playout_max_age_ms+" ms";
+    const under=s.driver_underruns==null?"":"Driver underruns "+s.driver_underruns+", empty playout "+s.empty_playout;
     return [feedback,s.error,s.state+(s.captured==null?"":", captured "+s.captured+", played "+s.played+
-      ", dropped "+s.dropped+", stale "+s.stale+", underruns "+s.underruns+", overruns "+s.overruns+level)]
+      ", dropped "+s.dropped+", stale "+s.stale+", underruns "+s.underruns+", overruns "+s.overruns+level),queue,age,under]
       .filter(Boolean).join(" · ");
   }
   function updateStatus(){

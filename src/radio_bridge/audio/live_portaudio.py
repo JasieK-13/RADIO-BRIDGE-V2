@@ -120,7 +120,7 @@ class LivePortAudio:
     def _play(self, io, stream, fmt, latency):
         converter = StreamingResampler(16000, fmt.rate)
         silence = bytes(fmt.samples * fmt.channels * 2)
-        next_tick = io.clock()
+        capacity = 0
         last_played = None
         while not io.stop.is_set():
             if not stream.active:
@@ -129,23 +129,33 @@ class LivePortAudio:
             available = stream.write_available
             if available < 0:
                 raise AudioDeviceError(f"Output driver returned invalid available frame count: {available}")
-            if now < next_tick or available < fmt.samples:
+            capacity = max(capacity, available)
+            if available < fmt.samples:
+                io.stats.count("device_waits")
                 io.stop.wait(.004)
                 continue
-            next_tick = max(next_tick + _PERIOD, now + _PERIOD / 2)
+            # Only the output device decides when it can accept a block. A
+            # second periodic wall-clock gate loses writable slots on late wakeup.
+            queued_seconds = (capacity - available) / fmt.rate
             item = io.frames.take()
             pcm = silence
             if item is not None:
                 pcm = mono_to_device(converter.convert(item).data, fmt.channels)
-                if not item.is_fresh(io.clock() + latency, MAX_AGE):
+                projected = io.clock() + latency + queued_seconds
+                if not item.is_fresh(projected, MAX_AGE):
                     io.stats.count("stale")
                     pcm, item = silence, None
             if io.stop.is_set():
                 return
             underrun = stream.write(pcm)
-            if underrun or (item is None and last_played is not None and now - last_played < MAX_AGE):
+            empty = item is None and last_played is not None and now - last_played < MAX_AGE
+            if underrun:
+                io.stats.count("driver_underruns")
+            if empty:
+                io.stats.count("empty_playout")
+            if underrun or empty:
                 io.stats.count("underruns")
             if item is not None:
                 io.stats.measure(item)
-                io.stats.count("played")
+                io.stats.record_playout(projected - item.captured_at)
                 last_played = now

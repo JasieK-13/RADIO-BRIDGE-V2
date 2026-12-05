@@ -37,3 +37,22 @@ A separate test brought up two additional disposable loopback stations, with the
 Before considering automatic forwarding, measure same-clock one-way latency and pace under sustained manual operation. The smallest diagnostic change is separate counters at each queue for admissions, overflow, stale rejection and cleanup, plus device playout and underrun counts. Keep the current queue bounds and freshness policy until the measurements explain the rate mismatch. See the [manual latency procedure](NATIVE-AUDIO-IP-CHECK.md#measure-one-way-audio-latency).
 
 Both acceptance dashboards loaded the consolidated Audio tab in three fresh headless browser passes. Each showed Browser PC voice, Background radio gateway audio, the device test control and the verified peer. The acceptance stations retained their original stopped-session counters. The operational dashboard continued to return HTTP 200.
+
+## Native playout reliability
+
+The owner-approved follow-up keeps the accepted revision and recovery tag intact. On the same 48 kHz WASAPI speaker and 20 ms block size, a four-second silent output control (after 0.5 s warmup) wrote 191 blocks under the old wall-clock timer and 200 when paced only by the driver's writable-block count. The timer deferred 171 polls during which a complete block was writable. Device clocks and a scheduler-driven timer do not supply the same pacing. The additional timer caused the underfill on this machine.
+
+Playback now supplies a full block when PortAudio reports capacity. The change preserves the four-frame mailbox, existing 150 ms handoff freshness limit and wire format. It includes observed queued driver samples in the freshness projection. Distinct local counters count admissions, dequeue, overflow eviction, stale admission/expiry, call reset, shutdown cleanup and rejected late producer writes. The existing aggregate counters remain available. The receiver also separates reported driver underruns from empty playout.
+
+Both before/after marker runs used separate browser-free loopback processes, dynamic resolution of the same saved endpoints, the actual virtual cable and physical speaker device, and no PCM recordings. All 6 and 8 markers respectively were seen by the diagnostic polls. Both sessions stopped normally in all runs.
+
+| Session | Old received played / evicted | Revised received played / evicted | Revised stale / empty / driver underrun |
+| --- | --- | --- | --- |
+| 30 s | 1425 / 63 | 1489 / 3 | 0 / 13 / 0 |
+| 42 s | 1981 / 111 | 2078 / 8 | 6 / 15 / 0 |
+
+Sender overflow and stale counters stayed zero. Two sender frames in each revised run were explicitly cleared at shutdown. The revised receiver queue peaked at four and was empty at stop. Approximate steady overlapping capture/playback rates improved from 50.03/47.84 to 50.03/49.76 frames/s in the 30-second run and from 49.92/47.30 to 49.92/49.55 in the 42-second run.
+
+The receiver estimates playout age from local broker receipt and the reported driver queue. In the 42-second run, sampled five-second medians rose from 92 ms at startup to 107 ms and stayed at 107 ms in the following windows. Across both runs, the sampled steady-state p95 was 123 ms and the maximum estimate was 144 ms. These measurements exclude source capture, sender queue and TLS transit. There is no verified shared-clock physical reference and return recording setup on the available test machine, so acoustic one-way latency remains to be measured by the documented two-track procedure. The synthetic tests cover host wakeups of 15.625 ms, separate device clocks, and 16 kHz mono and 48 kHz mono/stereo output.
+
+Residual drops, stale rejection and empty playout are observable outcomes. Prolonged clock drift may still require review over a longer manual test. Do not inflate queues or assume that scheduling fixes synchronise physical capture and playback clock crystals.

@@ -157,6 +157,124 @@ def test_capture_overrun_releases_lease_and_closes_stream():
 
 
 
+def test_queue_totals_separate_overflow_expiry_call_and_shutdown():
+    now = [1.0]
+    stats = AudioStats()
+    box = Mailbox(stats, lambda: now[0])
+    for seq in range(5):
+        box.put(Frame("first", seq, 16000, bytes(640), 1.0))
+    assert box.take().sequence == 1
+    now[0] = 1.2
+    box.put(Frame("first", 5, 16000, bytes(640), 1.4))
+    assert box.take() is None
+    box.put(Frame("new", 0, 16000, bytes(640), 1.2))
+    box.clear()
+    box.put(Frame("new", 1, 16000, bytes(640), 1.2))
+    box.clear(shutdown=True)
+    box.put(Frame("new", 2, 16000, bytes(640), 1.2))
+    result = stats.snapshot()
+    assert result["queue_admitted"] == 7
+    assert result["queue_dequeued"] == result["queue_evicted"] == 1
+    assert result["queue_stale_admission"] == 1 and result["queue_stale_expired"] == 3
+    assert result["queue_call_cleared"] == result["queue_shutdown_cleared"] == 1
+    assert result["queue_shutdown_rejected"] == 1
+    assert result["queue_depth"] == 0 and result["queue_peak"] == 4
+    assert result["dropped"] == 1 and result["stale"] == 4
+
+
+@pytest.mark.parametrize("device_rate,channels,clock_ratio", [
+    (16000, 1, 1.0), (48000, 2, .997), (48000, 1, 1.003),
+])
+def test_device_clock_paces_playout_with_coarse_host_wakeups(device_rate, channels, clock_ratio):
+    from radio_bridge.audio.native_gateway import WorkerIO
+    from radio_bridge.audio.sounddevice_io import DeviceFormat
+
+    fmt = DeviceFormat(0, device_rate, channels)
+    now = [10.0]
+    def clock():
+        return now[0]
+    stats = AudioStats()
+    queue = Mailbox(stats, clock)
+    frame_data = encode_le([1000] * 320)
+    packet_at = 10.0
+    sequence = 0
+
+    def receive_pending():
+        nonlocal packet_at, sequence
+        while packet_at <= now[0]:
+            for _ in range(2):
+                queue.put(Frame("session", sequence, 16000, frame_data, packet_at))
+                sequence += 1
+            packet_at += .04
+
+    class Stop:
+        def is_set(self):
+            return now[0] >= 14.0
+
+        def wait(self, _requested):
+            now[0] += .015625
+            receive_pending()
+
+    class Stream:
+        active = True
+        outstanding = 0.
+        last = now[0]
+
+        @property
+        def write_available(self):
+            self.outstanding = max(0., self.outstanding -
+                                   (now[0] - self.last) * fmt.rate * clock_ratio)
+            self.last = now[0]
+            return int(2 * fmt.samples - self.outstanding)
+
+        def write(self, data):
+            assert len(data) == fmt.samples * fmt.channels * 2
+            assert self.write_available >= fmt.samples
+            self.outstanding += fmt.samples
+            return False
+
+    receive_pending()
+    LivePortAudio(None, None)._play(WorkerIO("listen", "rx", Stop(), queue, stats, clock),
+                                     Stream(), fmt, .04)
+    result = stats.snapshot()
+    assert result["played"] >= 196
+    assert result["queue_evicted"] <= 2
+    assert result["queue_peak"] <= 4
+    assert result["playout_max_age_ms"] < 150
+
+
+def test_playout_rejects_frame_that_would_expire_at_device():
+    from radio_bridge.audio.native_gateway import WorkerIO
+    from radio_bridge.audio.sounddevice_io import DeviceFormat
+
+    class Stop:
+        stopped = False
+
+        def is_set(self):
+            return self.stopped
+
+    stop = Stop()
+    stats = AudioStats()
+    clock = lambda: 10.
+    queue = Mailbox(stats, clock)
+    queue.put(Frame("session", 0, 16000, encode_le([1000] * 320), 9.88))
+
+    class Stream:
+        active = True
+        write_available = 320
+
+        def write(self, data):
+            assert data == bytes(640)
+            stop.stopped = True
+            return False
+
+    LivePortAudio(None, None)._play(WorkerIO("listen", "rx", stop, queue, stats, clock),
+                                     Stream(), DeviceFormat(0, 16000, 1), .04)
+    assert stats.snapshot()["stale"] == 1
+    assert not stats.snapshot()["played"]
+
+
+
 def test_blocking_mme_capture_reenumerates_and_discards_driver_backlog():
     async def scenario():
         backend = FakeDevices(host="MME")

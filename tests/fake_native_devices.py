@@ -8,10 +8,11 @@ class FakeDevices:
     class PortAudioError(Exception):
         pass
 
-    def __init__(self, host="Simulated WASAPI", rate=48000, channels=2):
+    def __init__(self, host="Simulated WASAPI", rate=48000, channels=2, playback_clock_ratio=1.0):
         self.host = host
         self.rate = rate
         self.channels = channels
+        self.playback_clock_ratio = playback_clock_ratio
         self.inventory = [
             dict(name="Synthetic Capture", hostapi=0, max_input_channels=channels, max_output_channels=0),
             dict(name="Synthetic Speakers", hostapi=0, max_input_channels=0, max_output_channels=channels),
@@ -63,6 +64,8 @@ class FakeDevices:
                     raise backend.PortAudioError(*backend.start_error)
                 self.active = True
                 self.next_read = monotonic()
+                self.output_clock = self.next_read
+                self.pending = 0.
 
             @property
             def read_available(self):
@@ -72,7 +75,11 @@ class FakeDevices:
 
             @property
             def write_available(self):
-                return blocksize * 2
+                now = monotonic()
+                elapsed = now - self.output_clock
+                self.output_clock = now
+                self.pending = max(0., self.pending - elapsed * backend.rate * backend.playback_clock_ratio)
+                return int(blocksize * 2 - self.pending)
 
             def read(self, frames):
                 assert frames == blocksize
@@ -86,6 +93,8 @@ class FakeDevices:
                 return pack(f"={len(values)}h", *values), backend.overflow
 
             def write(self, data):
+                assert self.write_available >= blocksize
+                self.pending += blocksize
                 peak = max(abs(value) for (value,) in iter_unpack("=h", data))
                 backend.playback_peak = max(backend.playback_peak, peak)
                 if peak > 100:
