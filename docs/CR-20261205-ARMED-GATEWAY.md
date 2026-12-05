@@ -16,3 +16,9 @@ Maintain the classic dashboard and existing browser voice settings. Put gateway 
 4. Close both dashboards and repeat a burst. Reopen the dashboards to check playback counts and session state. Press Stop on both. In Settings → Audio, expand Manual sessions and diagnostics to inspect queue admissions, overflows, stale frames and cleanup. RF output stays disabled. Keep receiver playback physically separate from the capture cable to prevent an external loop.
 
 Automatic receive reserves the existing exclusive voice owner while armed, including while waiting. Stop it to use browser PC voice on that station. Automatic forward yields to an existing browser owner and shows Busy if a new burst qualifies during contention. Each arm is scoped to a single verified direct peer and direction. Remote WAN testing and Linux hardware testing remain separate gates.
+
+## Local verification
+
+- Engine `e48ec51` and dashboard `ae02e6d` passed all 193 Python tests on Windows, Python 3.11.1. The real two-process TLS test used 48 kHz stereo capture and 16 kHz mono playback with simulated devices. It covered quiet input, low-level noise, repeated bursts, browser voice contention, the sustained-signal cap, device removal, trusted-link loss and a disabled restart. Other tests covered stale frames, stable device selection and local audio previews.
+- JavaScript syntax passed. Five of six Node suites passed. The existing UI settings test still expects the old map splitter limit and fails at `split clamp`. Both the test and the map preference code match the accepted baseline.
+- Edge found the verified direct peer, saved device and consolidated Audio settings on both acceptance stations. Both were left idle with RF disabled. The physical cable was already carrying audio during the separate smoke test, so that run could not validate the quiet-to-signal transition. The personal acceptance procedure above is the next hardware gate.

@@ -259,3 +259,9 @@ Testing builds only; not for production.
 - Linux tarball: `radio-bridge-linux-x86_64.tar.gz` (26,607,982 bytes), SHA-256 `d8a2e553e54b728277c2cd80112dd0ee2c1c8d0588dfc5465b0d1522b1931ac8`
 - Linux one-file binary: `radio-bridge` (26,824,760 bytes), SHA-256 `ea16b17f4896af701483d16155d1b45000721dac386de4d33772e26ee4208c9f`
 - Verified: the Linux binary was built in an Ubuntu 22.04 container (glibc 2.35, Python 3.12) and passed its status-endpoint smoke test; the .deb data.tar contains that exact binary size; the AppImage is a valid ELF with a squashfs payload; the tarball's `radio-bridge.sha256` matches. Live deployment: box at `bb27015`, home and box both ticked for per-peer location, home shows `universal-box +/-10000.0m link=direct hops=0`, box shows `SILVA-STATION +/-20000.0m`. Not verified: launching the AppImage/.deb on a real Linux desktop, a real WAN transfer (no hairpin), and the acoustic voice path. Testing builds only; not for production. Issue #23 closed.
+
+## 2026-12-05 — Local armed gateway (#10)
+
+The owner heard clear, uninterrupted audio on device-paced revision `9f17859`. The local `checkpoint/2026-12-05-native-audio-reliability-accepted` tag preserves it. The armed gateway uses the existing exclusive broker for one verified direct peer, with software audio squelch for forwarding and separate receive mode. Settings → Audio retains independent browser PC voice and native selections. RF output stays disabled.
+
+Windows Python regression passed 193 tests. The unchanged map splitter assertion fails in one of six existing Node suites. The two prepared acceptance stations passed browser checks, are trusted and remain idle. A separate physical smoke attempt encountered existing cable audio before its synthetic quiet-to-signal check. The owner retest, results and scope are in [the change record](CR-20261205-ARMED-GATEWAY.md).
