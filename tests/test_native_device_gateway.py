@@ -1,16 +1,18 @@
 import asyncio
 import math
+from time import monotonic, sleep
 
 import pytest
 from fastapi.testclient import TestClient
 
 from fake_native_devices import FakeDevices
-from radio_bridge.audio.device_settings import DeviceCatalog, DeviceSelection
+from radio_bridge.audio.device_settings import DeviceCatalog, DeviceSelection, logical_endpoints
 from radio_bridge.audio.live_portaudio import LivePortAudio
 from radio_bridge.audio.native_gateway import AudioStats, Mailbox, NativeGateway
 from radio_bridge.audio.pcm import Frame
 from radio_bridge.audio.resample import StreamingResampler, encode_le, samples_le
 from radio_bridge.audio.sounddevice_io import AudioDeviceError
+from radio_bridge.audio.squelch import GateSettings, Squelch
 from radio_bridge.web.server import create_app
 
 
@@ -24,6 +26,49 @@ def tone(rate, frequency, sequence, session="tone"):
 def rms(frame):
     samples = samples_le(frame.data)
     return math.sqrt(sum(value**2 for value in samples) / len(samples))
+
+
+@pytest.mark.parametrize("system,preferred,fallback", [
+    ("win32", "Windows WASAPI", "MME"),
+    ("linux", "PulseAudio", "ALSA"),
+])
+def test_logical_audio_selection_recommends_native_backend_and_respects_saved(system, preferred, fallback):
+    def format(backend, rate, channels, identifier=None):
+        return dict(backend=backend, name="Test interface", rate=rate, channels=channels,
+                    identifier=identifier, default_rate=48000)
+
+    saved = format(fallback, 16000, 1)
+    native = format(preferred, 48000, 2)
+    formats = [saved, native, format(preferred, 48000, 1), format(preferred, 16000, 2)]
+    assert logical_endpoints(formats, system=system)[0]["recommended"] == native
+    assert logical_endpoints(formats, saved, system=system)[0]["recommended"] == saved
+    formats.extend([format(preferred, 48000, 2, "left"), format(preferred, 48000, 2, "right")])
+    assert len(logical_endpoints(formats, system=system)) == 3
+
+
+def test_squelch_rejects_stale_order_uses_hysteresis_and_requires_quiet_after_maximum():
+    gate = Squelch(GateSettings(activation_ms=40, hang_ms=80))
+
+    def feed(ms, gain):
+        return gate.feed(Frame("s", ms, 16000, encode_le([gain] * 320), ms / 1000))
+
+    assert not feed(100, 100)
+    assert not feed(120, 10000)
+    assert not feed(140, 10000)
+    assert not feed(130, 10000)
+    assert feed(180, 10000)
+    assert feed(220, 200)  # Above close (-46 dBFS); below the open threshold.
+    assert not gate.expire(.280)
+    assert gate.expire(.301)
+    gate.require_quiet()
+    for ms in range(320, 500, 20):
+        assert not feed(ms, 10000)
+    for ms in range(500, 620, 20):
+        assert not feed(ms, 0)
+    assert not feed(620, 10000)
+    assert feed(680, 10000)
+    with pytest.raises(ValueError):
+        GateSettings.parse({"maximum_seconds": 60})
 
 
 def test_streaming_filter_preserves_passband_and_rejects_aliases():
@@ -96,6 +141,34 @@ def test_native_preferences_persist_in_existing_station_store(tmp_path):
     with TestClient(create_app(tmp_path, native_backend=backend), base_url="http://127.0.0.1") as client:
         assert client.get(url).json()["settings"]["input"] == selection
         assert client.get(url).json()["session"]["state"] == "idle"
+
+
+def test_gateway_previews_check_real_worker_paths_without_a_peer(tmp_path):
+    backend = FakeDevices()
+    url = "/api/v1/native-audio"
+    with TestClient(create_app(tmp_path, native_backend=backend), base_url="http://127.0.0.1") as client:
+        def post(action, **payload):
+            response = client.post(url, json={"action": action, "payload": payload},
+                                   headers={"x-radio-bridge": "local-ui"})
+            response.raise_for_status()
+            return response.json()["session"]
+
+        inventory = client.get(url, params={"refresh": "true"}).json()["devices"]
+        for direction in ("input", "output"):
+            post("save", direction=direction, device=inventory[direction][0]["recommended"])
+        for mode, counter, active_state in (("meter", "captured", "monitoring"), ("tone", "played", "tone")):
+            assert post("preview", direction=mode)["state"] == active_state
+            deadline = monotonic() + 3
+            while monotonic() < deadline:
+                session = client.get(url).json()["session"]
+                if session.get(counter, 0) >= 3 and session["level_live"]:
+                    break
+                sleep(.02)
+            else:
+                pytest.fail(f"Native {mode} did not produce audio diagnostics: {session!r}")
+            assert not client.get("/api/v1/status").json()["transmitter"]["enabled"]
+            assert post("stop")["state"] == "stopped"
+        assert backend.closed == 2 and backend.playback_peak > 100
 
 
 def test_mailbox_bounds_overflow_and_rejects_stale_and_future():

@@ -23,6 +23,8 @@ class FakeDevices:
         self.overflow = self.underflow = False
         self.start_error = self.close_error = None
         self.read_count = 0
+        self.input_gain = 10000
+        self.input_removed = False
         self.read_backlog = []
         self.opened = []
 
@@ -83,10 +85,12 @@ class FakeDevices:
 
             def read(self, frames):
                 assert frames == blocksize
+                if backend.input_removed:
+                    raise backend.PortAudioError("Synthetic device removed")
                 values = []
                 for i in range(frames):
                     scale = sin(2 * pi * 1000 * (self.offset + i) / backend.rate)
-                    values.extend(round(gain * scale) for gain in (10000, 2000)[:channels])
+                    values.extend(round(gain * scale) for gain in (backend.input_gain, backend.input_gain / 5)[:channels])
                 self.offset += frames
                 self.next_read = monotonic() + .020
                 backend.read_count += 1

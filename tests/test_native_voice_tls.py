@@ -17,9 +17,9 @@ class NativeStation(Instance):
         return [sys.executable, str(Path(__file__).with_name("native_voice_station.py")),
                 str(self.data_dir), str(self.ui_port), str(self.net_port)]
 
-    def native(self, command, peer=""):
+    def native(self, command, peer="", **options):
         response = httpx.post(self.base + "/_test/native",
-                              params={"command": command, "peer": peer}, timeout=3)
+                              params={"command": command, "peer": peer, **options}, timeout=3)
         response.raise_for_status()
         return response.json()
 
@@ -81,22 +81,32 @@ def test_native_voice_and_reconnect_with_both_browsers_closed(tmp_path):
         b.kill()
 
 
+class DeviceStation(NativeStation):
+    def command(self):
+        return super().command() + [str(self.rate)]
+
+    def gateway(self, action=None, **payload):
+        url = self.base + "/api/v1/native-audio"
+        if action is None:
+            response = httpx.get(url, params=payload, timeout=3)
+        else:
+            response = httpx.post(url, json={"action": action, "payload": payload},
+                                  headers={"x-radio-bridge": "local-ui"}, timeout=3)
+        response.raise_for_status()
+        return response.json()
+
+    def wait_gateway(self, predicate, timeout=8):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            session = self.gateway()["session"]
+            if predicate(session):
+                return session
+            time.sleep(.03)
+        raise AssertionError(f"Gateway did not reach expected state: {session!r}")
+
+
 @pytest.mark.parametrize("receiver_rate", [16000, 48000])
 def test_48k_stereo_device_crosses_production_broker_without_browsers(tmp_path, receiver_rate):
-    class DeviceStation(NativeStation):
-        def command(self):
-            return super().command() + [str(self.rate)]
-
-        def gateway(self, action=None, **payload):
-            url = self.base + "/api/v1/native-audio"
-            if action is None:
-                response = httpx.get(url, params=payload, timeout=3)
-            else:
-                response = httpx.post(url, json={"action": action, "payload": payload},
-                                      headers={"x-radio-bridge": "local-ui"}, timeout=3)
-            response.raise_for_status()
-            return response.json()
-
     a = DeviceStation(tmp_path / "tx", _free_port(), _free_port())
     b = DeviceStation(tmp_path / "rx", _free_port(), _free_port())
     a.rate, b.rate = 48000, receiver_rate
@@ -123,6 +133,67 @@ def test_48k_stereo_device_crosses_production_broker_without_browsers(tmp_path, 
         assert b.gateway("stop")["session"]["state"] == "fault"
         assert b.native("device_stats")["closed"] == 1
         assert b.gateway()["session"]["error"]
+    finally:
+        a.kill()
+        b.kill()
+
+
+def test_armed_gateway_bursts_voice_contention_removal_and_disconnect(tmp_path):
+    a = DeviceStation(tmp_path / "sender", _free_port(), _free_port())
+    b = DeviceStation(tmp_path / "receiver", _free_port(), _free_port())
+    a.rate, b.rate = 48000, 16000
+    try:
+        a.start()
+        b.start()
+        a.action("add_peer", {"name": "Receiver", "host": "127.0.0.1", "port": b.net_port})
+        pa, pb = (_peer(wait_status(station, _connected))["id"] for station in (a, b))
+        with pytest.raises(httpx.HTTPStatusError):
+            a.gateway("arm", direction="forward", peer=pa)
+        for station, peer, slot in ((a, pa, "input"), (b, pb, "output")):
+            station.action("verify_peer", {"peer_id": peer})
+            wait_native(station, "status", lambda s: any(r["peer"] == peer for r in s["routes"]))
+            device = station.gateway(refresh=True)["devices"][slot][0]["recommended"]
+            station.gateway("save", direction=slot, device=device)
+        a.native("gain", gain=0)
+        gate = {"maximum_seconds": 1}
+        assert a.gateway("save_gate", settings=gate)["settings"]["gate"]["maximum_seconds"] == 1
+        b.gateway("arm", direction="receive", peer=pb)
+        with connect(a.base.replace("http:", "ws:") + "/api/v1/voice",
+                     origin=a.base, open_timeout=3):
+            a.gateway("arm", direction="forward", peer=pa)
+            a.wait_gateway(lambda s: s["captured"] >= 5 and s["state"] == "monitoring")
+            a.native("gain", gain=30)
+            a.wait_gateway(lambda s: s["captured"] >= 18 and s["state"] == "monitoring")
+            assert b.native("device_stats")["played"] == 0
+            a.native("gain", gain=10000)
+            a.wait_gateway(lambda s: s["state"] == "busy")
+            assert b.native("device_stats")["played"] == 0
+        # No browser or client voice socket is open on either station now.
+        a.wait_gateway(lambda s: s["state"] == "forwarding")
+        b.wait_gateway(lambda s: s["state"] == "receiving" and s["played"] >= 4)
+        a.native("gain", gain=0)
+        a.wait_gateway(lambda s: s["state"] == "monitoring")
+        b.wait_gateway(lambda s: s["state"] == "monitoring")
+        heard = b.native("device_stats")["played"]
+        a.native("gain", gain=10000)
+        b.wait_gateway(lambda s: s["state"] == "receiving")
+        wait_native(b, "device_stats", lambda s: s["played"] >= heard + 4)
+        # Sustained input must stop at the cap and wait for actual quiet.
+        capped = a.wait_gateway(lambda s: s["state"] == "monitoring")["captured"]
+        a.wait_gateway(lambda s: s["captured"] >= capped + 15 and s["state"] == "monitoring")
+        assert not a.native("status")["tx"]
+        a.native("remove")
+        fault = a.wait_gateway(lambda s: s["state"] == "fault" and not s["active"])
+        assert "Synthetic device removed" in fault["error"]
+        assert not a.native("status")["tx"]
+        assert a.native("device_stats")["closed"] == 1
+        a.kill()
+        b.wait_gateway(lambda s: s["state"] == "fault" and not s["active"])
+        assert b.native("device_stats")["closed"] == 1
+        a.start()
+        assert a.gateway()["session"]["state"] == "idle"
+        assert a.gateway()["settings"]["input"]
+        assert not b.status()["transmitter"]["enabled"]
     finally:
         a.kill()
         b.kill()

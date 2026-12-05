@@ -27,7 +27,7 @@ def create_app(directory=None, net_port=0, net_bind="127.0.0.1", wan_direct=Fals
         app.state.gateway = gateway
         app.state.voice = None
         app.state.native_backend = native_backend
-        app.state.native_audio = NativeGateway()
+        app.state.native_audio = NativeGateway(on_state=lambda state: native_audio.log_transition(gateway, state))
         app.state.native_controls = Lock()
         try:
             # CR-20261130-open-trust: these development builds allow public peer

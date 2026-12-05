@@ -1,7 +1,30 @@
 """Discover and resolve explicit station audio preferences via PortAudio."""
 from dataclasses import asdict, dataclass
+from sys import platform
 
 from .sounddevice_io import AudioDeviceError, DeviceFormat, DEVICE_RATES
+
+
+def logical_endpoints(formats, saved=None, system=platform):
+    priorities = (("wasapi", "directsound", "mme") if system == "win32" else
+                  ("core audio",) if system == "darwin" else ("pipewire", "pulseaudio", "alsa", "jack"))
+    groups = {}
+    for fmt in formats:
+        # Opaque identifiers are provider scoped. With no ID, only exact names
+        # from the ambiguity-filtered inventory may share a logical entry.
+        key = (fmt["backend"], fmt["identifier"]) if fmt.get("identifier") else ("", fmt["name"])
+        groups.setdefault(key, []).append(fmt)
+
+    def rank(fmt):
+        backend = fmt["backend"].lower()
+        order = next((i for i, native in enumerate(priorities) if native in backend), len(priorities))
+        preferred = bool(saved and all(fmt.get(field) == saved.get(field) for field in
+                        ("backend", "identifier", "rate", "channels")) and
+                        (fmt.get("identifier") or fmt["name"] == saved.get("name")))
+        return (not preferred, order, fmt["rate"] != (fmt.get("default_rate") or 48000), -fmt["channels"])
+
+    return [{"name": variants[0]["name"], "recommended": min(variants, key=rank),
+             "formats": sorted(variants, key=rank)} for variants in groups.values()]
 
 
 @dataclass(frozen=True)
@@ -55,7 +78,7 @@ class DeviceCatalog:
     def _check(self, fmt, direction):
         getattr(self.backend, f"check_{direction}_settings")(**fmt.parameters())
 
-    def discover(self, direction):
+    def discover(self, direction, *, include_defaults=False):
         rows = []
         devices = list(self._devices(direction))
         for index, host, device in devices:
@@ -67,10 +90,13 @@ class DeviceCatalog:
                     except (ValueError, self.backend.PortAudioError):
                         continue
                     selection = DeviceSelection(host, device["name"], rate, channels, device.get("identifier"))
-                    formats.append(asdict(selection))
+                    row = asdict(selection)
+                    if include_defaults:
+                        row["default_rate"] = device.get("default_samplerate")
+                    formats.append(row)
             rows.extend(formats)
         # An ambiguous pair is unusable even when its formats happen to differ.
-        return [row for row in rows if len(self._matches(DeviceSelection(**row), devices)) == 1]
+        return [row for row in rows if len(self._matches(DeviceSelection.parse(row), devices)) == 1]
 
     @staticmethod
     def _matches(selection, devices):

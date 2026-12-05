@@ -17,13 +17,19 @@ def run(directory, port, net_port, device_rate=None):
     pipeline = adapter = None
 
     @app.post("/_test/native")
-    async def native(command: str, peer: str = ""):
+    async def native(command: str, peer: str = "", gain: int = 0):
         nonlocal pipeline, adapter
         broker = app.state.voice
         if command == "status":
             return broker.status()
         if command == "device_stats" and backend:
             return {"peak": backend.playback_peak, "played": backend.non_silent_frames, "closed": backend.closed}
+        if command == "gain" and backend:
+            backend.input_gain = gain
+            return {"ok": True}
+        if command == "remove" and backend:
+            backend.input_removed = True
+            return {"ok": True}
         try:
             if command == "open":
                 candidate = NativeVoiceAdapter(broker, peer)
