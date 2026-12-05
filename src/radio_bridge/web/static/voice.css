@@ -19,3 +19,11 @@
 #voice-console #voice-ptt{touch-action:none;user-select:none;font-weight:bold}
 #voice-console #voice-ptt.voice-held{background:#a62d36;color:white}
 #voice-status{font-size:11px;color:var(--muted);min-width:0}
+
+/* Local gateway controls are independent of the PC voice strip above them. */
+#gateway-console{display:flex;flex:none;align-items:center;flex-wrap:wrap;gap:3px 8px;padding:2px 7px;margin:2px 0;border:1px solid var(--edge);background:var(--panel);color:var(--text)}
+#gateway-console label{display:flex;align-items:center;gap:4px;margin:0;color:var(--muted)}
+#gateway-console select{max-width:min(190px,60vw)}
+#gateway-console [role=status]{min-width:0;overflow-wrap:anywhere}
+[data-native-meter]{width:100px;max-width:100%;vertical-align:middle}
+[data-native-receiver],[data-native-transmitter]{display:block}

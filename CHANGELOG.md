@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-05 — Local armed native gateway (#10)
+- Preserved the personally accepted device-paced playback revision `9f17859` with a local recovery tag.
+- Settings → Audio recommends validated logical endpoints and keeps backend, format and latency overrides under Advanced audio options. Added local level and tone checks.
+- Added an explicitly armed Gateway strip below Coms. Software audio detection can forward bursts through existing exclusive IP voice. Receive mode plays only the selected verified direct peer. The gateway starts disabled and disarms on faults or disconnection.
+- Receiver and Transmitter panels show native capture and IP playback. Physical RF stays disabled. See [the change record](docs/CR-20261205-ARMED-GATEWAY.md) for the isolated acceptance procedure.
+
 ## 2026-12-03 — Verified-only, per-peer location sharing with expiry (#23)
 - `LOCATION` frames are sent only to **verified** peers and accepted only from them; each peer must be explicitly ticked (`set_peer_share_location`, default off).
 - Shared locations expire after 900 s without a refresh.

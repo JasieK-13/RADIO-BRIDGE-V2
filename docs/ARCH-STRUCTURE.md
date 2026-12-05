@@ -5,6 +5,16 @@ exists, what is planned, and where the pieces live. Older proposals are
 superseded where they conflict; see [HANDOVER](HANDOVER.md) and
 [MASTER-PLAN](MASTER-PLAN.md).
 
+## Local native gateway branch
+
+The [armed gateway change record](CR-20261205-ARMED-GATEWAY.md) describes the
+local A01/A02 and G04 work. A station can explicitly arm audio capture with
+software squelch or IP playback for one verified direct peer. A device worker
+handles PCM, resampling and bounded handoff. The existing voice broker owns
+the exclusive session on the server loop. The Audio tab writes validated
+device selections to the existing settings store. Arming is kept in memory
+and expires on shutdown or fault. Physical RF output stays disabled.
+
 ## Stations
 
 | Role | Where | Notes |
