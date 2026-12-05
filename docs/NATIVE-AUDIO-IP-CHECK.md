@@ -39,3 +39,14 @@ Use unused ports if these are already occupied and check the actual control port
 5. Record the selected names/backends/formats, whether the audio was intelligible, signal levels, and captured/played/stale/drop/underrun/overrun counts. Test stop and a disconnect with RF equipment still disconnected. A lost lease requires explicit restart. Close only the two isolated processes afterward.
 
 If a device is missing, renamed, duplicated or rejects the format, refresh and explicitly save an available endpoint. Host APIs can cache their device inventories; restart only the isolated test process if a device change is not visible. A capability check and simulated tests do not establish actual audibility or driver stability.
+
+## Measure one-way audio latency
+
+Use a recorder with two synchronised channels at 48 kHz. Feed a reference copy of a short synthetic marker to channel 1 at the cable input. Feed channel 2 from the receiver's headphone/line output via an appropriate line-level input, or use a microphone fixed near its speaker. Keep the test path isolated from RF and avoid creating an acoustic or electrical feedback loop. Both tracks must share one recorder clock. Independent workstation clocks, status-poll times, and a one-second diagnostics sample cannot establish one-way audio latency.
+
+1. Fix the backend, negotiated formats, buffer settings and levels. Start the receiver's manual Listen window before the sender. Record the reference and returned markers together.
+2. Use 20 short, low-level tone bursts or chirps at about one per second. Keep each marker easily distinguishable from background sound and silence. Repeat three runs. Report the first marker separately from steady-state markers so startup does not skew the distribution.
+3. For each paired marker, mark the first arrival on both tracks, or cross-correlate the marker windows using the same detection rule throughout. Calculate `1000 * (receiver sample index - reference sample index) / 48000` milliseconds. Count missing markers separately. Report median, p95 and maximum of matched markers, together with loss and gateway counters. Note if measurement includes speaker and room delay.
+4. Record a local reference pass with the IP path out of circuit if you need to estimate test-fixture delay. That difference is supplemental. The unadjusted end-to-end result is the audible-path metric.
+
+Run the same procedure with both test browsers closed after manually starting the sessions, then repeat under longer steady operation in explicitly bounded sessions. Compare while the sender and receiver are both active. Do not infer per-packet loss from end-of-session totals.
